@@ -159,37 +159,140 @@ function wallpaper(ctx) {
   }
 }
 
-function portrait(ctx, family) {
-  ctx.fillStyle = '#d6a168';
-  ctx.fillRect(14, 14, 228, 228);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(14, 14, 228, 228);
-  ctx.clip();
-  function person(x, y, scale, hair, coat) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ellipse(ctx, 0, -6, 43, 52, hair);
-    ellipse(ctx, 0, 104, 76, 57, coat);
-    ellipse(ctx, 0, 46, 26, 19, '#edc388');
-    ellipse(ctx, 0, 39, 15, 18, '#b36f4a');
-    ellipse(ctx, 0, 6, 34, 41, '#e8a966');
-    for (const s of [-1, 1]) {
-      ellipse(ctx, 13 * s, 5, 3, 4, '#4d3025');
-      ellipse(ctx, 13 * s, -3, 7, 2, hair, 0.13 * s);
+function portrait(ctx) {
+  const ink = '#49272b', cream = '#fff2d6', ginger = '#ef883e', skin = '#ffbd7d';
+  ctx.scale(2, 2);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  function paint(path, fill, stroke = ink, width = 2) {
+    const shape = new Path2D(path);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill(shape);
     }
-    ellipse(ctx, -13, -31, 31, 14, hair, -0.49);
-    ellipse(ctx, 24, -23, 20, 10, hair, 0.77);
-    ellipse(ctx, 0, 26, 7, 1.7, '#ac6149');
-    ctx.restore();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.stroke(shape);
+    }
   }
-  if (family) {
-    person(70, 96, 1, '#48302c', '#513d38');
-    person(181, 91, 1, '#6d3930', '#884336');
-    person(128, 164, 0.72, '#5e3926', '#474348');
-  } else person(128, 105, 1.48, '#59342b', '#57474a');
+  ctx.beginPath();
+  ctx.rect(11, 11, 234, 229);
+  ctx.clip();
+  ctx.fillStyle = '#7dada3';
+  ctx.fillRect(0, 0, 256, 256);
+  ellipse(ctx, 178, 98, 107, 107, '#c6d6aa');
+  for (const [x, y] of [[37, 45], [214, 57], [190, 32], [26, 127]]) {
+    paint(`M${x} ${y - 9} q1 8 7 9 q-6 1 -7 9 q-1 -8 -7 -9 q6 -1 7 -9`, cream, null);
+  }
+  // The owner.
+  ctx.save();
+  ctx.translate(89, 104);
+  ctx.rotate(-0.15);
+  paint('M-108 151 Q-95 55 -32 41 L27 43 Q96 60 91 172Z', '#356073');
+  paint('M-22 26 L-24 47 Q0 80 25 46 L20 25', skin);
+  paint('M-53 -8 Q-71 -18 -61 6 Q-55 16 -45 15 C-30 65 34 63 45 12 Q61 4 54 -13 L44 -10 L43 -53 L-54 -53Z', skin);
+  paint('M-50 1 Q-74 -34 -50 -65 L-64 -66 Q-38 -84 -17 -75 L-22 -88 Q-5 -81 6 -77 Q57 -85 54 -48 L63 -42 L51 -39 Q59 -20 44 -10 L40 -33 Q22 -34 9 -51 Q-15 -28 -42 -30 L-43 1Z', ink);
+  paint('M-42 -61 Q-16 -75 3 -65 M10 -67 Q32 -67 42 -54', null, '#884436', 5);
+  for (const x of [-23, 24]) {
+    ellipse(ctx, x, 12, 12, 5, '#f18861');
+    const lens = new Path2D();
+    lens.arc(x, -6, 19, 0, 2 * Math.PI);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = ink;
+    ctx.stroke(lens);
+    paint(`M${x - 8} -3 q7 -11 15 0`, null, ink, 3.2);
+  }
+  paint('M-4 -8 L5 -8 M-42 -9 L-53 -12', null, ink, 3);
+  paint('M-12 20 Q0 25 15 18 Q2 43 -12 20Z', cream);
+  paint('M-73 138 Q-53 93 -64 82 M-34 46 Q-6 91 31 50', null, '#203954', 4);
   ctx.restore();
+
+  // The calico with its first catch, a grey stuffed mouse.
+  paint('M125 245 Q129 142 175 147 Q228 130 234 242', cream);
+  paint('M134 165 Q109 145 121 116 L119 79 Q143 83 152 98 Q173 90 193 97 L218 76 L220 118 C246 164 176 188 134 165Z', cream);
+  paint('M122 82 Q144 88 153 99 Q164 135 121 142 L124 116Z', ginger, null);
+  paint('M196 98 L217 80 L219 120 Q207 116 188 122Z', ink, null);
+  paint('M127 94 L141 102 L128 110Z M202 101 L214 89 L213 106Z', '#ff977b', null);
+  paint('M136 129 q8 -13 18 -2 M187 127 q7 -12 17 2', null, ink, 3.7);
+  paint('M164 136 Q170 134 177 136 L171 142Z', '#d66959');
+  paint('M171 142 Q164 151 158 145 M171 142 Q177 151 182 144 M138 142 l-31 -6 M136 148 l-28 4 M202 141 l28 -5 M202 147 l28 4', null, ink, 1.6);
+  paint('M147 158 C111 162 122 184 102 178 Q90 173 98 164', null, ink, 4);
+  paint('M148 153 Q168 135 203 161 C183 176 134 177 148 153Z', '#868393');
+  ellipse(ctx, 180, 153, 7, 9, ink);
+  ellipse(ctx, 180, 153, 5, 7, '#ec9890');
+  ellipse(ctx, 192, 158, 2, 2, ink);
+  ellipse(ctx, 203, 161, 3, 3, ink);
+  paint('M137 187 Q166 206 205 186 L201 202 Q170 217 135 201Z', '#d53b31');
+  ellipse(ctx, 173, 206, 6, 7, '#ffc24c');
+  paint('M14 238 Q69 228 121 211 Q148 184 170 215 L199 206 Q215 199 214 213 Q231 222 206 241 L35 267Z', skin);
+  paint('M144 183 Q125 231 148 228 Q161 230 166 206 M202 182 Q185 223 205 222 Q220 221 221 197', cream);
+  ellipse(ctx, 211, 191, 11, 9, ginger);
+}
+
+function mousePackage(ctx, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 256, 26);
+  ctx.fillRect(0, 230, 256, 26);
+  ctx.fillStyle = '#242333';
+  ctx.beginPath();
+  ctx.roundRect(68, 42, 120, 173, 58);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(73, 44, 110, 157, 50);
+  ctx.fill();
+  ctx.fillStyle = '#242333';
+  ctx.fillRect(126, 43, 5, 68);
+  ctx.fillRect(71, 108, 114, 5);
+  ellipse(ctx, 128, 83, 11, 20, '#242333');
+  ellipse(ctx, 128, 81, 5, 13, '#ffeec5');
+}
+
+function lint(ctx) {
+  // Seeded curves of different lengths, with occasional little tangles of fur.
+  let seed = 227;
+  const random = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#fff';
+  for (let i = 0; i < 1400; i++) {
+    const x = random() * 1024, y = random() * 1024;
+    for (let j = 0; j < (i % 14 ? 1 : 8); j++) {
+      ctx.save();
+      ctx.translate(x + random() * 11, y + random() * 11);
+      ctx.rotate(random() * 6.28);
+      ctx.lineWidth = 1.1 + random() * 1.8;
+      ctx.globalAlpha = 0.53 + random() * 0.47;
+      const len = 2 + random() ** 3 * 24;
+      ctx.beginPath();
+      ctx.moveTo(-len / 2, 0);
+      ctx.quadraticCurveTo(0, len * random() * 0.65, len / 2, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function pages(ctx) {
+  ctx.fillStyle = '#734134';
+  for (let side = 0; side < 2; side++) {
+    const x = 25 + side * 254;
+    for (let line = 0; line < 24; line++) {
+      if (!side && line < 7) continue;
+      for (let i = 0; i < 6; i++) {
+        const w = 17 + 13 * Math.abs(Math.sin(line + i * 7));
+        ctx.fillRect(x + i * 35, 37 + line * 19, w, 4);
+      }
+    }
+  }
+  ctx.fillStyle = '#628077';
+  ctx.fillRect(27, 38, 195, 110);
+  ellipse(ctx, 80, 76, 26, 26, '#ffbe63');
+  for (const [x, h] of [[53, 62], [156, 96], [186, 72]]) {
+    ctx.fillStyle = '#34454b';
+    ctx.fill(new Path2D(`M${x} ${148 - h} l31 ${h} h-62Z`));
+  }
+  ctx.fillStyle = '#995536';
+  ctx.fillRect(252, 0, 8, 512);
 }
 
 function dial(ctx) {
@@ -268,8 +371,11 @@ function paintMaterials() {
     grain: paintTexture(512, '#000', grain),
     rug: paintTexture(1024, '#481c25', rugPattern),
     wall: paintTexture(512, '#f9d6a4', wallpaper),
-    family: paintTexture(256, '#ffdc9d', ctx => portrait(ctx, true)),
-    photo: paintTexture(256, '#ffdc9d', ctx => portrait(ctx, false)),
+    photo: paintTexture(512, '#fff0d6', portrait),
+    redBox: paintTexture(256, '#fff5db', ctx => mousePackage(ctx, '#ff4b37')),
+    blueBox: paintTexture(256, '#fff5db', ctx => mousePackage(ctx, '#22d5e0')),
+    lint: paintTexture(1024, 'transparent', lint),
+    pages: paintTexture(512, '#ffe9be', pages),
     dial: paintTexture(256, '#ffe2a1', dial),
     desktop: paintTexture(512, '#7bbaf6', desktop),
   };

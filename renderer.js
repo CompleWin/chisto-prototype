@@ -2,24 +2,26 @@
 
 const roomVertexShader = `
 attribute vec3 aPosition, aNormal, aColor;
-attribute vec2 aUv, aSize;
+attribute vec2 aUv, aSize, aDustUv;
+uniform mat3 uRotation;
 uniform vec3 uOffset, uEye, uRight, uUp, uForward;
 uniform vec2 uProjection;
 uniform float uTime;
 uniform mediump int uStyle;
 varying vec3 vWorld, vNormal, vColor;
-varying vec2 vUv, vSize;
+varying vec2 vUv, vSize, vDustUv;
 varying float vDepth;
 
 void main() {
-  vWorld = aPosition + uOffset;
+  vWorld = uRotation * aPosition + uOffset;
   if (uStyle == -1) {
     float phase = aPosition.z * 31.0;
     vWorld.xy += 0.045 * vec2(sin(uTime * 0.47 + phase), cos(uTime * 0.64 - phase));
   }
-  vNormal = aNormal;
+  vNormal = uRotation * aNormal;
   vColor = aColor;
   vUv = aUv;
+  vDustUv = aDustUv;
   vSize = aSize;
   vec3 offset = vWorld - uEye;
   vDepth = dot(offset, uForward);
@@ -36,17 +38,19 @@ void main() {
 const roomFragmentShader = `
 precision highp float;
 varying vec3 vWorld, vNormal, vColor;
-varying vec2 vUv, vSize;
+varying vec2 vUv, vSize, vDustUv;
 varying float vDepth;
 uniform vec3 uEye;
 uniform vec2 uChair;
-uniform sampler2D uDust, uDustGrain, uPaint, uPaper, uShadows;
+uniform vec3 uCat, uBook, uCup;
+uniform sampler2D uDust, uDustGrain, uPaint, uPaper, uShadows, uLint;
 uniform float uHighlight, uPixelAngle;
 uniform bool uEquipment;
 uniform mediump int uStyle;
 
 const int FLOOR = 1, WALL = 2, WOOD = 3, RUG = 4, WEAVE = 5, PLAID = 6;
 const int WINDOW = 7, SHADE = 8, GLASS = 9, DIAL = 10, DESKTOP = 11, KEYS = 12;
+const int MAT = 13, PASSAGE = 14;
 
 float stripe(float t, float halfWidth, float blur) {
   return 1.0 - smoothstep(halfWidth, halfWidth + blur, abs(t));
@@ -61,6 +65,8 @@ vec3 material(vec2 at, vec3 grain) {
     color *= 0.97 + mod(board * 13.0, 7.0) * 0.014 - 0.35 * max(groove, joint);
     color *= 0.81 + grain.b * 0.36;
   } else if (uStyle == WALL) {
+    if (vWorld.x > 2.349 && abs(vNormal.x) > 0.9 &&
+        length(vec2(vWorld.z + 2.91, max(0.0, vWorld.y - 1.78))) < 0.455) discard;
     color *= texture2D(uPaint, at * 0.77).rgb * vec3(0.95, 0.78, 0.79);
   } else if (uStyle == WOOD) {
     color *= 0.84 + 0.32 * grain.b;
@@ -128,6 +134,13 @@ vec3 lighting(vec3 color, vec3 n) {
   float nearWall = min(roomEdge.x + abs(n.x), roomEdge.z + abs(n.z));
   float corner = min(min(roomEdge.y, p.y) + abs(n.y), nearWall);
   float ao = 0.63 + 0.37 * smoothstep(0.0, 0.63, corner);
+  if (abs(n.y) > 0.8 && !uEquipment) {
+    vec3 cat = (p - uCat) * vec3(3.0, 2.0, 4.5);
+    vec3 book = (p - uBook) * vec3(4.7, 5.0, 5.7);
+    ao *= 0.37 + 0.63 * smoothstep(0.3, 1.0, length(cat));
+    ao *= 0.48 + 0.52 * smoothstep(0.4, 1.0, length(book));
+    ao *= 0.55 + 0.45 * smoothstep(0.05, 0.14, distance(p, uCup));
+  }
   if (uStyle == FLOOR || (uStyle == RUG && p.y < 0.1)) {
     ao *= texture2D(uShadows, (p.xz / vec2(4.70, 6.90) + 0.5) * 0.5).r;
     ao *= 0.52 + 0.48 * smoothstep(0.26, 0.63, distance(p.xz, uChair));
@@ -140,6 +153,7 @@ vec3 lighting(vec3 color, vec3 n) {
   lit += (color + 0.25) * vec3(0.49, 0.24, 0.068) * glow;
   if (uStyle == SHADE || uStyle == WINDOW) return color;
   if (uStyle == DESKTOP) return color * 0.94;
+  if (uStyle == PASSAGE) return mix(color, vec3(0.087, 0.052, 0.103), smoothstep(2.33, 3.55, p.x));
   return lit;
 }
 
@@ -157,19 +171,29 @@ void main() {
   vec3 color = material(at, grain);
   color *= 0.84 + 0.28 * grain.g + 0.054 * grain.r;
 
-  vec4 dust = texture2D(uDust, vUv);
-  float flecks = texture2D(uDustGrain, at / 2.2).a;
+  vec4 dust = texture2D(uDust, vDustUv);
+  vec2 fabricUv = vec2(vWorld.x + vWorld.y, vWorld.z + 0.47 * vWorld.y);
+  float flecks = texture2D(uDustGrain, paperUv / 2.2).a;
   float density = min(1.0, dust.a * 1.65);
   float buildup = smoothstep(0.27, 0.84, dust.r);
   float lightSurface = smoothstep(0.43, 0.75, dot(color, vec3(0.299, 0.587, 0.114)));
   vec3 film = mix(vec3(0.70, 0.56, 0.47), vec3(0.47, 0.32, 0.26), lightSurface);
   vec3 dirt = mix(vec3(1.0, 0.86, 0.67), vec3(0.29, 0.20, 0.15), lightSurface);
-  if (uStyle == RUG || uStyle == FLOOR) {
-    film = vec3(0.44, 0.31, 0.28);
-    color *= 0.84 + 0.16 * (1.0 - density);
+  if (uStyle == RUG || uStyle == WEAVE || uStyle == PLAID) {
+    float lint = texture2D(uLint, fabricUv * (uStyle == RUG ? 0.75 : 0.99)).a;
+    float fluff = mix(0.18, 0.54, smoothstep(0.19, 0.83, dust.r * 0.62 + grain.g * 0.38));
+    color = mix(color, vec3(0.57, 0.48, 0.44), density * fluff);
+    color = mix(color, vec3(1.0, 0.90, 0.72), density * min(1.0, lint + flecks * 0.22));
+  } else if (uStyle == MAT) {
+    color = mix(color, vec3(0.91, 0.79, 0.66), min(1.0, dust.a * 2.4) * (0.65 + 0.3 * flecks));
+  } else {
+    if (uStyle == FLOOR) {
+      film = vec3(0.44, 0.31, 0.28);
+      color *= 1.0 - 0.16 * density;
+    }
+    color = mix(color, film, density * mix(0.13, 0.66, buildup));
+    color = mix(color, dirt, density * flecks * 0.95);
   }
-  color = mix(color, film, density * mix(0.13, 0.66, buildup));
-  color = mix(color, dirt, density * flecks * 0.95);
   color = lighting(color, n);
   if (uStyle == WOOD || uStyle == PLAID) color *= texture2D(uPaint, vUv).r;
   if (vSize.x > 0.0 && uStyle != WALL && uStyle != FLOOR && uStyle != WINDOW) {
@@ -190,6 +214,7 @@ void main() {
     }
     color += vec3(1.0, 0.48, 0.11) * haze * 0.021 * min(vDepth, 6.0);
     color = mix(color, vec3(0.94, 0.54, 0.36), min(vDepth * 0.013, 0.10));
+    color = mix(color, vec3(0.087, 0.052, 0.103), smoothstep(2.38, 3.54, vWorld.x));
   }
 
   // Store logarithmic depth in alpha, reserving a separate range for the hand.
@@ -233,8 +258,9 @@ void main() {
 
 // Index matches the material constants in the fragment shader.
 const STYLES = ['plain', 'floor', 'wall', 'wood', 'rug', 'weave', 'plaid',
-  'window', 'shade', 'glass', 'dial', 'desktop', 'keys'];
-const ATTRIBUTES = { Position: 3, Normal: 3, Color: 3, Uv: 2, Size: 2 };
+  'window', 'shade', 'glass', 'dial', 'desktop', 'keys', 'mat', 'passage'];
+const ATTRIBUTES = { Position: 3, Normal: 3, Color: 3, Uv: 2, Size: 2, DustUv: 2 };
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const STRIDE = Object.values(ATTRIBUTES).reduce((total, size) => total + size, 0);
 
 function shaderProgram(gl, vertex, fragment, names) {
@@ -276,8 +302,9 @@ class RoomRenderer {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
 
     this.scene = shaderProgram(gl, roomVertexShader, roomFragmentShader, [
-      'Offset', 'Eye', 'Right', 'Up', 'Forward', 'Projection', 'Chair', 'Equipment',
+      'Offset', 'Rotation', 'Eye', 'Right', 'Up', 'Forward', 'Projection', 'Chair', 'Equipment', 'Lint',
       'Style', 'Dust', 'DustGrain', 'Paper', 'Paint', 'Highlight', 'Shadows', 'PixelAngle', 'Time',
+      'Cat', 'Book', 'Cup',
     ]);
     const { uniforms } = this.scene;
     gl.clearColor(0.11, 0.07, 0.10, 1);
@@ -305,6 +332,9 @@ class RoomRenderer {
     gl.uniform1i(uniforms.Paper, 2);
     gl.uniform1i(uniforms.Paint, 3);
     gl.uniform1i(uniforms.Shadows, 4);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.paint.lint);
+    gl.uniform1i(uniforms.Lint, 5);
     gl.activeTexture(gl.TEXTURE0);
   }
 
@@ -340,7 +370,7 @@ class RoomRenderer {
     const groups = new Map();
     for (const surface of faces) {
       const { origin, across, along, color, width, height, style, triangle, dust } = surface;
-      const key = dust || surface.shadows || style;
+      const key = surface.shadows || (dust ? dust.id + ':' + style : style);
       if (!groups.has(key)) {
         const paint = surface.shadows ? this.upload(surface.shadows) : this.paint[style] || this.paint.plain;
         groups.set(key, { style, dust, paint, data: [] });
@@ -352,7 +382,8 @@ class RoomRenderer {
         const s = corner & 1;
         const t = corner >> 1;
         const position = origin.map((p, i) => p + s * across[i] + t * along[i]);
-        data.push(...position, ...normal, ...color, s, t, surface.plane ? 0 : width, height);
+        const uv = dust?.project ? dust.project(position) : [s, t];
+        data.push(...position, ...normal, ...color, s, t, surface.plane ? 0 : width, height, ...uv);
       }
     }
     const ranges = [];
@@ -473,9 +504,17 @@ class RoomRenderer {
     gl.uniform3fv(uniforms.Forward, forward);
   }
 
-  draw(mesh, offset = [0, 0, 0]) {
+  propShadows(cat, book, cup) {
+    const { gl, scene: { uniforms } } = this;
+    gl.uniform3fv(uniforms.Cat, cat);
+    gl.uniform3fv(uniforms.Book, book);
+    gl.uniform3fv(uniforms.Cup, cup);
+  }
+
+  draw(mesh, offset = [0, 0, 0], rotation = IDENTITY) {
     const { gl, scene: { uniforms } } = this;
     gl.uniform3fv(uniforms.Offset, offset);
+    gl.uniformMatrix3fv(uniforms.Rotation, false, rotation);
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
     let start = 0;
     Object.values(ATTRIBUTES).forEach((size, index) => {
@@ -496,6 +535,7 @@ class RoomRenderer {
   drawMotes(now) {
     const { gl, scene: { uniforms } } = this;
     gl.uniform1i(uniforms.Style, -1);
+    gl.uniformMatrix3fv(uniforms.Rotation, false, IDENTITY);
     gl.uniform1f(uniforms.Time, now / 1000);
     gl.uniform3f(uniforms.Offset, 0, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.motes);

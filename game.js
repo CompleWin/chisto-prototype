@@ -1,4 +1,4 @@
-(() => {
+(async () => {
   'use strict';
 
   const LEVELS = {
@@ -65,6 +65,10 @@
     showError('Для запуска прототипа нужен браузер с WebGL.');
     return;
   }
+
+  button.disabled = true;
+  await renderer.loadPhotos();
+  button.disabled = false;
 
   const zones = Object.fromEntries([...progress.children].map(row => {
     const id = row.dataset.progress;

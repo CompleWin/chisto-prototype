@@ -11,6 +11,17 @@ const MAHOGANY = 0x592b20;
 const HONEY = 0xb46734;
 const BRASS = 0xf2ae52;
 const IVORY = 0xffe6b5;
+const FRAME_WIDTH = 0.035;
+const WALL_PHOTOS = [
+  wallPhoto('familyPhoto', -0.10, 1.60, 0.56, 4 / 3),
+  wallPhoto('couplePhoto', 0.68, 1.82, 0.42, 2183 / 1640),
+  wallPhoto('catPhoto', 0.51, 1.35, 0.39, 1426 / 1103),
+];
+
+function wallPhoto(style, x, y, width, aspect) {
+  const height = (width - 2 * FRAME_WIDTH) / aspect + 2 * FRAME_WIDTH;
+  return { style, x, y, width, height };
+}
 
 function inside(x, z, { x: left, z: back, width, depth }, margin = 0) {
   return x > left - margin && x < left + width + margin
@@ -45,7 +56,9 @@ function contactShadows(obstacles) {
     plane(512, 0, 4.7, 2.9, shade => {
       shade(0.28, 0, 1.17, 2.21, 0.62, 9);
       shade(1.71, 1.70, 0.39, 0.86, 0.86, 7);
-      shade(2.40, 1.43, 0.83, 0.80, 0.72, 7);
+      for (const { x, y, width, height } of WALL_PHOTOS) {
+        shade(x + ROOM.halfWidth + 0.02, y - 0.025, width, height, 0.72, 4);
+      }
       shade(2.38, 0, 0.92, 1.04);
       shade(1.46, 0, 0.86, 0.54);
     });
@@ -198,10 +211,25 @@ function passage(m) {
   }
 }
 
+function framedPhoto(m, { x, y, width, height, style }) {
+  const z = -ROOM.halfDepth;
+  const rim = (inset, depth) => [
+    [x + inset, y + inset, z + depth], [x + width - inset, y + inset, z + depth],
+    [x + width - inset, y + height - inset, z + depth], [x + inset, y + height - inset, z + depth],
+  ];
+  const outer = rim(0.007, 0.038);
+  const inner = rim(FRAME_WIDTH - 0.008, 0.038);
+  const opening = rim(FRAME_WIDTH, 0.029);
+
+  m.block(x, y, z + 0.002, width, height, 0.015, MAHOGANY, 'wood');
+  m.join(rim(0, 0.017), outer, WALNUT, 'wood');
+  m.join(outer, inner, WALNUT, 'wood');
+  m.join(inner, opening, MAHOGANY, 'wood');
+  m.panel(opening[0], 'x', 'y', width - 2 * FRAME_WIDTH, height - 2 * FRAME_WIDTH, 0xffffff, style);
+}
+
 function wallDecor(m) {
-  m.block(0.025, 1.445, -3.44, 0.84, 0.84, 0.054, MAHOGANY, 'wood');
-  m.panel([0.048, 1.468, -3.381], 'x', 'y', 0.794, 0.794, BRASS);
-  m.panel([0.058, 1.478, -3.377], 'x', 'y', 0.774, 0.774, 0xffffff, 'photo');
+  for (const photo of WALL_PHOTOS) framedPhoto(m, photo);
   const x = -0.50;
   m.oval(x, 2.44, -3.366, 0.18, 0.137, 0.064, WALNUT);
   m.block(x - 0.2, 1.72, -3.44, 0.40, 0.77, 0.137, WALNUT, 'wood');

@@ -79,7 +79,7 @@
   const roomMesh = renderer.prepare(faces);
   const chairMesh = renderer.prepare(chair.faces);
   const chairHome = { x: chair.x, z: chair.z };
-  const dustMaps = [...new Set(roomFaces.map(surface => surface.dust).filter(Boolean))];
+  const dustMaps = roomFaces.map(surface => surface.dust).filter(Boolean);
 
   const equipment = buildEquipment().map(mesh => renderer.prepare(mesh.faces));
   const props = new Props(renderer, audio, aim);
@@ -238,12 +238,6 @@
       if (u < 0 || u > width || v < 0 || v > height) continue;
       nearest = distance;
       hit = { surface, u, v, distance };
-    }
-    const dust = hit?.surface.dust;
-    if (dust?.project) {
-      const [u, v] = dust.project(eye.map((value, i) => value + direction[i] * nearest));
-      hit.u = u * dust.width;
-      hit.v = v * dust.height;
     }
     return hit;
   }

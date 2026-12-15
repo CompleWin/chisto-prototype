@@ -2,14 +2,14 @@
 
 const roomVertexShader = `
 attribute vec3 aPosition, aNormal, aColor;
-attribute vec2 aUv, aSize, aDustUv;
+attribute vec2 aUv, aSize;
 uniform mat3 uRotation;
 uniform vec3 uOffset, uEye, uRight, uUp, uForward;
 uniform vec2 uProjection;
 uniform float uTime;
 uniform mediump int uStyle;
 varying vec3 vWorld, vNormal, vColor;
-varying vec2 vUv, vSize, vDustUv;
+varying vec2 vUv, vSize;
 varying float vDepth;
 
 void main() {
@@ -21,7 +21,6 @@ void main() {
   vNormal = uRotation * aNormal;
   vColor = aColor;
   vUv = aUv;
-  vDustUv = aDustUv;
   vSize = aSize;
   vec3 offset = vWorld - uEye;
   vDepth = dot(offset, uForward);
@@ -38,7 +37,7 @@ void main() {
 const roomFragmentShader = `
 precision highp float;
 varying vec3 vWorld, vNormal, vColor;
-varying vec2 vUv, vSize, vDustUv;
+varying vec2 vUv, vSize;
 varying float vDepth;
 uniform vec3 uEye;
 uniform vec2 uChair;
@@ -171,7 +170,7 @@ void main() {
   vec3 color = material(at, grain);
   color *= 0.84 + 0.28 * grain.g + 0.054 * grain.r;
 
-  vec4 dust = texture2D(uDust, vDustUv);
+  vec4 dust = texture2D(uDust, vUv);
   vec2 fabricUv = vec2(vWorld.x + vWorld.y, vWorld.z + 0.47 * vWorld.y);
   float flecks = texture2D(uDustGrain, paperUv / 2.2).a;
   float density = min(1.0, dust.a * 1.65);
@@ -259,7 +258,7 @@ void main() {
 // Index matches the material constants in the fragment shader.
 const STYLES = ['plain', 'floor', 'wall', 'wood', 'rug', 'weave', 'plaid',
   'window', 'shade', 'glass', 'dial', 'desktop', 'keys', 'mat', 'passage'];
-const ATTRIBUTES = { Position: 3, Normal: 3, Color: 3, Uv: 2, Size: 2, DustUv: 2 };
+const ATTRIBUTES = { Position: 3, Normal: 3, Color: 3, Uv: 2, Size: 2 };
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const STRIDE = Object.values(ATTRIBUTES).reduce((total, size) => total + size, 0);
 
@@ -382,8 +381,7 @@ class RoomRenderer {
         const s = corner & 1;
         const t = corner >> 1;
         const position = origin.map((p, i) => p + s * across[i] + t * along[i]);
-        const uv = dust?.project ? dust.project(position) : [s, t];
-        data.push(...position, ...normal, ...color, s, t, surface.plane ? 0 : width, height, ...uv);
+        data.push(...position, ...normal, ...color, s, t, surface.plane ? 0 : width, height);
       }
     }
     const ranges = [];

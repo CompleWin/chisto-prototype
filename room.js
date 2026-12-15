@@ -1,132 +1,96 @@
 'use strict';
 
-const ROOM = { halfWidth: 3.8, halfDepth: 3.2, height: 2.9 };
-const HOME = { x: 0.05, z: 2.9, yaw: 0, pitch: -0.14 };
-const AXES = { x: 0, y: 1, z: 2 };
-
-function face(origin, acrossAxis, alongAxis, width, height, color, style = 0) {
-  const uAxis = AXES[acrossAxis];
-  const vAxis = AXES[alongAxis];
-  const across = [0, 0, 0];
-  const along = [0, 0, 0];
-  across[uAxis] = width;
-  along[vAxis] = height;
-  return { origin, across, along, uAxis, vAxis, normalAxis: 3 - uAxis - vAxis, width, height, color: rgb(color), style };
-}
-
-function rgb(color) {
-  return [16, 8, 0].map(shift => ((color >> shift) & 255) / 255);
-}
-
-function dot(a, b) {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function cross(a, b) {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-
-function facet(origin, across, along, color, { style = 0, triangle = false } = {}) {
-  const normal = cross(across, along);
-  const size = dot(normal, normal);
-  // Project intersections into the facet's unit square, including skewed cap triangles.
-  const u = cross(along, normal).map(value => value / size);
-  const v = cross(normal, across).map(value => value / size);
-  return {
-    origin, across, along, width: Math.hypot(...across), height: Math.hypot(...along), color: rgb(color),
-    style, triangle, plane: { normal, u, v },
-  };
-}
-
-function intersectFacet(surface, eye, direction) {
-  const { normal, u, v } = surface.plane;
-  const facing = dot(direction, normal);
-  if (Math.abs(facing) < 0.000001) return null;
-  const fromOrigin = eye.map((value, axis) => value - surface.origin[axis]);
-  const distance = -dot(fromOrigin, normal) / facing;
-  if (distance <= 0) return null;
-  const offset = fromOrigin.map((value, axis) => value + direction[axis] * distance);
-  const s = dot(offset, u);
-  const t = dot(offset, v);
-  return s >= 0 && t >= 0 && s <= 1 && t <= 1 && (!surface.triangle || s + t <= 1)
-    ? distance : null;
-}
-
-function box({ x, y, z, width, height, depth }, colors, frontStyle = 0) {
-  return {
-    top: face([x, y + height, z], 'x', 'z', width, depth, colors[0]),
-    front: face([x, y, z + depth], 'x', 'y', width, height, colors[1], frontStyle),
-    left: face([x, y, z], 'z', 'y', depth, height, colors[2]),
-    right: face([x + width, y, z], 'z', 'y', depth, height, colors[2]),
-    back: face([x, y, z], 'x', 'y', width, height, colors[1]),
-    bottom: face([x, y, z], 'x', 'z', width, depth, colors[2]),
-  };
-}
+const ROOM = { halfWidth: 2.35, halfDepth: 3.45, height: 2.9 };
+const HOME = { x: 0.135, z: 2.43, yaw: 0.136, pitch: -0.218 };
+const WALNUT = 0x844127;
+const MAHOGANY = 0x592b20;
+const HONEY = 0xb46734;
+const BRASS = 0xf2ae52;
+const IVORY = 0xffe6b5;
 
 function inside(x, z, { x: left, z: back, width, depth }, margin = 0) {
   return x > left - margin && x < left + width + margin
     && z > back - margin && z < back + depth + margin;
 }
 
-const JAR_CORNER = 0.48;
-const JAR_OUTLINE = [
-  [-JAR_CORNER, -1], [JAR_CORNER, -1], [1, -JAR_CORNER], [1, JAR_CORNER],
-  [JAR_CORNER, 1], [-JAR_CORNER, 1], [-1, JAR_CORNER], [-1, -JAR_CORNER],
-];
-
-function proteinJar({ x, y, z, radius, height }) {
-  const lidHeight = 0.048;
-  const lidRadius = radius * 1.10;
-  const faces = [];
-  const colors = [0x27252d, 0x2c2931, 0x302d35, 0x38343e, 0x34313a, 0x403a45, 0x34313a, 0x302d35];
-  JAR_OUTLINE.forEach(([ax, az], i) => {
-    const [bx, bz] = JAR_OUTLINE[(i + 1) % JAR_OUTLINE.length];
-    const side = (bottom, span, r, color, style) => facet(
-      [x + bx * r, bottom, z + bz * r],
-      [(ax - bx) * r, 0, (az - bz) * r], [0, span, 0], color, { style },
-    );
-    faces.push(
-      side(y, height, radius, colors[i], i === 4 || i === 6 ? 16 : 0),
-      side(y + height, lidHeight, lidRadius, 0x201e25),
-      facet([x, y + height + lidHeight, z], [ax * lidRadius, 0, az * lidRadius],
-        [bx * lidRadius, 0, bz * lidRadius], 0x28252e, { triangle: true }),
-    );
+// Contact shadows for the floor and three furnished walls. Their positions
+// are in the same local coordinates as the panels, in metres.
+function contactShadows(obstacles) {
+  return paintTexture(1024, '#fff', ctx => {
+    function plane(x, y, width, height, draw) {
+      ctx.save();
+      ctx.translate(x, 1024 - y);
+      ctx.scale(512 / width, -512 / height);
+      ctx.beginPath();
+      ctx.rect(0, 0, width, height);
+      ctx.clip();
+      draw((u, v, w, h, opacity = 0.62, blur = 24) => {
+        ctx.fillStyle = 'rgba(0,0,0,' + opacity + ')';
+        ctx.filter = 'blur(' + blur + 'px)';
+        ctx.fillRect(u, v, w, h);
+      });
+      ctx.restore();
+    }
+    plane(0, 0, 4.7, 6.9, shade => {
+      for (const { x, z, width, depth, coversFloor } of obstacles) {
+        if (!coversFloor) continue;
+        shade(x + 2.35, z + 3.45, width, depth, 0.8, 10);
+        shade(x + 2.5, z + 3.38, width, depth, 0.54, 22);
+      }
+    });
+    plane(512, 0, 4.7, 2.9, shade => {
+      shade(0.50, 0, 1.17, 2.21, 0.62, 9);
+      shade(1.95, 1.70, 0.39, 0.86, 0.86, 7);
+      shade(2.59, 1.56, 0.58, 0.49, 0.68, 6);
+      shade(3.21, 1.32, 0.36, 0.42, 0.68, 5);
+      shade(3.66, 1.87, 0.38, 0.47, 0.68, 5);
+      shade(2.99, 0, 1.09, 1.04);
+      shade(1.92, 0, 0.91, 0.54);
+    });
+    plane(0, 512, 6.9, 2.9, shade => {
+      shade(2.38, 0, 3.32, 2.69);
+      shade(0.44, 0.80, 2.07, 1.75);
+    });
+    plane(512, 512, 6.9, 2.9, shade => {
+      shade(0.88, 0, 0.88, 2.54);
+      shade(1.89, 1.19, 2.12, 1.35, 0.61, 8);
+      shade(1.76, 0, 2.15, 1.21);
+      shade(5.96, 0, 0.82, 1.18);
+    });
   });
-  return faces;
+}
+
+// A small light map for objects resting on a horizontal panel. Keep it
+// separate from the dust mask so cleaning cannot erase a contact shadow.
+function tabletopShadows(surface, draw) {
+  surface.shadows = paintTexture(512, '#fff', ctx => {
+    ctx.translate(0, 512);
+    ctx.scale(512 / surface.width, -512 / surface.height);
+    ctx.translate(-surface.origin[0], -surface.origin[2]);
+    for (const [offset, blur, color] of [[0.055, 13, '#0006'], [0.007, 6, '#0009']]) {
+      ctx.save();
+      ctx.translate(offset, -0.5 * offset);
+      ctx.filter = 'blur(' + blur + 'px)';
+      ctx.fillStyle = color;
+      draw(ctx, color);
+      ctx.restore();
+    }
+  });
 }
 
 function buildRoom(renderer, cellSize) {
+  const mesh = new Mesh();
+  const panel = mesh.panel.bind(mesh);
+  const block = mesh.block.bind(mesh);
   const { halfWidth, halfDepth, height } = ROOM;
-  const rug = { x: -1.95, z: -0.5, width: 2.7, depth: 2.25 };
-  const wardrobe = { x: -3.8, y: 0, z: -2.8, width: 0.62, height: 2.45, depth: 1.45 };
-  const desk = { x: -1.05, y: 0.78, z: -3.12, width: 1.95, height: 0.09, depth: 0.83 };
-  const deskPedestal = { x: -1.00, y: 0, z: -3.07, width: 0.49, height: 0.78, depth: 0.70 };
-  const deskLegs = [-2.44, -3.03].map(z => ({
-    x: 0.76, y: 0, z, width: 0.095, height: 0.78, depth: 0.095,
-  }));
-  const chair = { x: 0.11, z: -1.92, width: 0.59, depth: 0.59 };
-  const bed = { x: 1.55, y: 0, z: -3.12, width: 1.52, height: 0.40, depth: 2.35 };
-  const cabinet = { x: 2.92, y: 0, z: 1.17, width: 0.88, height: 0.75, depth: 0.7 };
-  const plant = { x: -2.94, y: 0, z: -2.99, width: 0.29, height: 0.32, depth: 0.29 };
-  const shelves = { x: -2.02, z: -3.19, width: 0.76, depth: 0.23 };
-  const obstacles = [wardrobe, desk, bed, cabinet, plant, shelves];
-  const floorCover = [wardrobe, deskPedestal, ...deskLegs, bed, cabinet, plant, rug];
-  const faces = [];
-
-  function panel(...geometry) {
-    const surface = face(...geometry);
-    faces.push(surface);
-    return surface;
-  }
-
-  function model(bounds, colors, frontStyle) {
-    const surfaces = box(bounds, colors, frontStyle);
-    faces.push(...Object.values(surfaces));
-    return surfaces;
-  }
-
-  function part(x, y, z, width, height, depth, colors, frontStyle) {
-    return model({ x, y, z, width, height, depth }, colors, frontStyle);
+  const rug = { x: -1.70, z: -2.22, width: 2.95, depth: 3.90 };
+  const chair = { x: 0.92, z: 1.89, width: 0.57, depth: 0.6 };
+  const obstacles = [];
+  const floorCover = [rug];
+  function obstacle(x, z, width, depth, coversFloor = true) {
+    const bounds = { x, z, width, depth, coversFloor };
+    obstacles.push(bounds);
+    if (coversFloor) floorCover.push(bounds);
   }
 
   function dusty(surface, zone, covered = () => false) {
@@ -142,112 +106,305 @@ function buildRoom(renderer, cellSize) {
     };
   }
 
-  dusty(panel([-halfWidth, 0, -halfDepth], 'x', 'z', halfWidth * 2, halfDepth * 2, 0xd79a63, 1),
+  dusty(panel([-halfWidth, 0, -halfDepth], 'x', 'z', halfWidth * 2, halfDepth * 2, 0x995539, 'floor'),
     'floor', (u, v) => floorCover.some(bounds => inside(u - halfWidth, v - halfDepth, bounds)));
-  dusty(panel([rug.x, 0.008, rug.z], 'x', 'z', rug.width, rug.depth, 0x5f7f80, 2), 'carpet');
-  panel([-halfWidth, height, -halfDepth], 'x', 'z', halfWidth * 2, halfDepth * 2, 0x7f86a8, 7);
-  panel([-halfWidth, 0, -halfDepth], 'x', 'y', halfWidth * 2, height, 0xe9e7f2, 4);
-  panel([-halfWidth, 0, halfDepth], 'x', 'y', halfWidth * 2, height, 0xd4d2e5, 4);
-  panel([-halfWidth, 0, -halfDepth], 'z', 'y', halfDepth * 2, height, 0xd3d1e3, 4);
-  panel([halfWidth, 0, -halfDepth], 'z', 'y', halfDepth * 2, height, 0xdcdaea, 4);
-  panel([-halfWidth, 0, -halfDepth + 0.004], 'x', 'y', halfWidth * 2, 0.08, 0xf6f4fb);
-  panel([-halfWidth + 0.004, 0, -halfDepth], 'z', 'y', halfDepth * 2, 0.08, 0xf6f4fb);
-  panel([halfWidth - 0.004, 0, -halfDepth], 'z', 'y', halfDepth * 2, 0.08, 0xf6f4fb);
-
-  model(wardrobe, [0xe3e3ee, 0xc9c9db, 0xe3e3ee]);
-  panel([-3.177, 0.06, -2.75], 'z', 'y', 1.35, 2.31, 0xdfdfeb, 3);
-  panel([-3.173, 1.25, -1.77], 'z', 'y', 0.25, 0.37, 0x3b5e8c, 8);
-  part(-3.177, 0.68, -1.54, 0.015, 0.52, 0.14, [0xf7d578, 0xcda23c, 0xf2c94c]);
-
-  panel([-2.80, 0.03, -3.191], 'x', 'y', 0.67, 2.13, 0x8d4f33);
-  panel([-2.75, 0.04, -3.185], 'x', 'y', 0.57, 2.05, 0xa9643f, 9);
-  part(-2.31, 1.01, -3.184, 0.085, 0.035, 0.037, [0xe6e6ef, 0xc9c9d6, 0xa6a8bd]);
-  panel([-2.65, 1.30, -3.181], 'x', 'y', 0.18, 0.26, 0xe3b04b, 8);
-  model(plant, [0xc96446, 0xb8553a, 0xa14b35]);
-  part(-2.96, 0.29, -3.01, 0.33, 0.08, 0.33, [0x734e32, 0xc96446, 0xb8553a]);
-  part(-2.87, 0.36, -2.89, 0.15, 0.55, 0.09, [0x67a966, 0x478754, 0x3a754b]);
-  part(-2.99, 0.45, -2.84, 0.35, 0.14, 0.075, [0x62a368, 0x4d9158, 0x3f7d4f]);
-
-  const books = [0xd9534f, 0x3f7cac, 0xf0ad4e, 0x5cb85c, 0x8e6bbf, 0xe8e2d0];
-  for (const shelfY of [1.14, 1.44]) {
-    model({ ...shelves, y: shelfY, height: 0.05 }, [0x9c6c4b, 0x7b5236, 0x6b4a32]);
-    books.forEach((color, i) => {
-      part(shelves.x + 0.08 + i * 0.09, shelfY + 0.05, shelves.z + 0.015, 0.073, 0.14 + (i % 3) * 0.026, 0.113,
-        [0xf4efe2, color, 0x555266]);
-    });
+  dusty(panel([rug.x, 0.009, rug.z], 'x', 'z', rug.width, rug.depth, 0xffffff, 'rug'), 'carpet');
+  panel([-halfWidth, height, -halfDepth], 'x', 'z', halfWidth * 2, halfDepth * 2, 0xe7c69f);
+  for (const sign of [-1, 1]) {
+    const sideX = sign * halfWidth;
+    const endZ = sign * halfDepth;
+    panel([-halfWidth, 0, endZ], 'x', 'y', halfWidth * 2, height, 0xffffff, 'wall');
+    panel([sideX, 0, -halfDepth], 'z', 'y', halfDepth * 2, height, 0xffefdd, 'wall');
+    for (const [y, h, color] of [[0, 0.095, WALNUT], [2.82, 0.065, 0xf1cda1], [2.885, 0.015, IVORY]]) {
+      panel([-halfWidth, y, endZ - 0.006 * sign], 'x', 'y', halfWidth * 2, h, color);
+      panel([sideX - 0.006 * sign, y, -halfDepth], 'z', 'y', halfDepth * 2, h, color);
+    }
   }
 
-  for (const [x, y, width, posterHeight, color, style] of [
-    [-0.79, 1.87, 0.61, 0.48, 0x2d3848, 11], [0.35, 1.61, 0.43, 0.55, 0x4a8fd6, 15],
-    [1.04, 1.96, 0.36, 0.42, 0xe6a03c, 12], [1.12, 1.49, 0.35, 0.38, 0x3a3346, 13],
-    [1.68, 1.61, 0.50, 0.63, 0x5b4a9c, 14],
-  ]) panel([x, y, -3.19], 'x', 'y', width, posterHeight, color, style);
+  // Painted door and the dark recess leading off to the right.
+  block(-1.91, 0, -3.44, 1.18, 2.23, 0.064, 0xf8cf99, 'wood');
+  block(-1.84, 0, -3.38, 1.04, 2.15, 0.023, 0x713620);
+  block(-1.83, 0.013, -3.36, 1.02, 2.127, 0.022, 0xe7b888, 'wood');
+  block(-0.94, 0.92, -3.34, 0.065, 0.17, 0.02, WALNUT);
+  mesh.tube([-0.91, 1.04, -3.33], [-0.91, 1.04, -3.26], 0.026, BRASS);
+  mesh.tube([-0.91, 1.04, -3.26], [-1.06, 1.04, -3.26], 0.022, BRASS);
+  block(2.29, 0, -3.39, 0.05, 2.22, 0.84, 0xedc291);
+  panel([2.28, 0, -3.33], 'z', 'y', 0.73, 2.15, 0x442732);
+  panel([2.27, 0, -3.33], 'z', 'y', 0.18, 2.15, 0x75483c);
+  wallDecor(mesh);
 
-  const tower = { x: -0.87, y: 0.87, z: -3.02, width: 0.27, height: 0.47, depth: 0.32 };
-  const stand = { x: -0.16, y: 0.87, z: -2.98, width: 0.39, height: 0.035, depth: 0.23 };
-  const keyboard = { x: -0.28, y: 0.87, z: -2.59, width: 0.62, height: 0.04, depth: 0.18 };
-  const mouse = { x: 0.47, y: 0.87, z: -2.54, width: 0.10, height: 0.043, depth: 0.13 };
-  const tabletop = model(desk, [0xc88a59, 0xa8703f, 0x9c663f]);
-  dusty(tabletop.top, 'desk', (u, v) =>
-    [tower, stand, keyboard, mouse].some(bounds => inside(desk.x + u, desk.z + v, bounds)));
-  model(deskPedestal, [0xc28553, 0xb77b4b, 0xa8703f], 9);
-  for (const leg of deskLegs) model(leg, [0xa8703f, 0x976536, 0x875534]);
-  const computer = model(tower, [0x555b66, 0x2e3238, 0x373c45]);
-  dusty(computer.top, 'desk');
-  panel([-0.76, 1.24, -2.698], 'x', 'y', 0.028, 0.028, 0x4fd1c5);
-  for (const y of [0.99, 1.04, 1.09]) panel([-0.82, y, -2.698], 'x', 'y', 0.155, 0.012, 0x4b5260);
-  model(stand, [0x444b53, 0x30353b, 0x292d34]);
-  part(-0.024, 0.905, -2.91, 0.09, 0.19, 0.08, [0x444b53, 0x30353b, 0x292d34]);
-  part(-0.37, 1.06, -2.94, 0.76, 0.44, 0.075, [0x343a43, 0x1f2328, 0x272a31]);
-  dusty(panel([-0.336, 1.094, -2.861], 'x', 'y', 0.692, 0.372, 0xa4643a, 5), 'desk');
-  const keyboardTop = model(keyboard, [0x515761, 0x30353b, 0x30353b]).top;
-  keyboardTop.style = 10;
-  dusty(keyboardTop, 'desk');
-  dusty(model(mouse, [0x42474f, 0x30353b, 0x30353b]).top, 'desk');
-  const chairFaceStart = faces.length;
-  part(chair.x, 0.45, chair.z, chair.width, 0.10, 0.55, [0x464e57, 0x30353a, 0x343b42]);
-  part(0.14, 0.55, -1.43, 0.53, 0.65, 0.10, [0x4c555e, 0x30353a, 0x383f47]);
-  part(0.36, 0.10, -1.7, 0.09, 0.35, 0.09, [0x666d77, 0x585e66, 0x383e46]);
-  part(0.13, 0.03, -1.7, 0.55, 0.075, 0.10, [0x373c45, 0x2a2e33, 0x24272c]);
-  part(0.355, 0.032, -1.91, 0.10, 0.073, 0.53, [0x373c45, 0x2a2e33, 0x24272c]);
-  chair.faces = faces.slice(chairFaceStart);
-
-  model(bed, [0xe88a5c, 0xc9673a, 0xc9673a]);
-  part(bed.x, 0.4, bed.z + 0.10, bed.width, 0.175, bed.depth - 0.12, [0xf6f6fa, 0xe8e6ef, 0xdad8e6]);
-  part(bed.x + 0.24, 0.575, bed.z + 0.18, 1.04, 0.11, 0.34, [0xfffffb, 0xf2f0f6, 0xe7e5ef]);
-  part(bed.x - 0.025, 0.37, bed.z + 0.65, bed.width + 0.05, 0.24, bed.depth - 0.65, [0xe25b5b, 0xcb4b4c, 0xc84a4a]);
-  for (const x of [bed.x + 0.37, bed.x + 1.14]) {
-    panel([x, 0.612, bed.z + 0.69], 'x', 'z', 0.017, bed.depth - 0.74, 0xcf4d50);
-  }
-  part(bed.x, 0.30, bed.z, bed.width, 0.76, 0.10, [0xef8a58, 0xe07848, 0xcd6840], 3);
-  dusty(part(bed.x - 0.04, 1.06, bed.z - 0.01, bed.width + 0.08, 0.08, 0.16, [0xef8a58, 0xe27e4f, 0xcf744a]).top, 'bed');
-
-  panel([3.788, 0.98, -2.62], 'z', 'y', 1.63, 1.43, 0xf4f4fb);
-  panel([3.782, 1.05, -2.55], 'z', 'y', 1.49, 1.30, 0xcfe9f5, 6);
-  part(3.76, 1.05, -1.825, 0.03, 1.31, 0.04, [0xf6f6fb, 0xe8e8f2, 0xf4f4fb]);
-  dusty(part(3.61, 0.93, -2.67, 0.18, 0.07, 1.73, [0xfafafe, 0xe5e3ef, 0xf0eff9]).top, 'windowSill');
-  part(3.67, 2.46, -2.75, 0.04, 0.035, 1.91, [0x5a5f78, 0x54596e, 0x646983]);
-  for (const edge of [-2.69, -1.26]) {
-    [0x3fb3ad, 0x319a97, 0x47b9b0, 0x38a3a1].forEach((color, index) => {
-      const inset = index % 2 ? 0.04 : 0;
-      part(3.62 + inset, 1.09, edge + index * 0.093, 0.11, 1.35, 0.095, [color, color, color]);
-    });
+  // The left window is aligned with the projected panes in the light shader.
+  block(-2.346, 0.82, -3.02, 0.055, 1.76, 2.26, IVORY, 'wood');
+  panel([-2.285, 0.90, -2.94], 'z', 'y', 2.10, 1.60, 0xffffff, 'window');
+  block(-2.28, 0.9, -1.92, 0.048, 1.60, 0.06, IVORY);
+  block(-2.28, 1.956, -2.94, 0.052, 0.049, 2.10, IVORY);
+  dusty(block(-2.34, 0.815, -3.04, 0.31, 0.08, 2.30, IVORY, 'wood').top, 'windowSill');
+  obstacle(-2.35, -3.04, 0.32, 2.30, false);
+  mesh.tube([-2.16, 2.64, -3.26], [-2.16, 2.64, -0.56], 0.024, WALNUT);
+  for (const start of [-3.23, -1.01]) {
+    for (let i = 0; i < 6; i++) {
+      const z = start + i * 0.065;
+      mesh.tube([-2.16, 2.65, z], [-2.14, 0.98, z], 0.048, i % 2 ? 0xed8d4a : 0xb44824, 0.063);
+    }
   }
 
-  const nightstand = model(cabinet, [0x6b4632, 0x4a3022, 0x563828], 9);
-  const jars = [
-    { x: 3.155, y: cabinet.height, z: 1.53, radius: 0.138, height: 0.28 },
-    { x: 3.49, y: cabinet.height, z: 1.44, radius: 0.169, height: 0.40 },
-  ];
-  dusty(nightstand.top, 'cabinet', (u, v) => jars.some(jar => {
-    const x = Math.abs(cabinet.x + u - jar.x) / jar.radius;
-    const z = Math.abs(cabinet.z + v - jar.z) / jar.radius;
-    return Math.max(x, z) <= 1 && x + z <= 1 + JAR_CORNER;
-  }));
-  jars.forEach(jar => faces.push(...proteinJar(jar)));
-  part(-0.055, 2.69, -0.75, 0.11, 0.21, 0.10, [0x6a7091, 0x5c6280, 0x666d8e]);
-  part(-0.89, 2.68, -0.78, 1.78, 0.035, 0.16, [0x9b5a3c, 0x824a35, 0x9b5a3c]);
-  part(-0.14, 2.62, -0.81, 0.28, 0.075, 0.22, [0xd8d9e8, 0xb9bdd5, 0xc9cbe0]);
+  obstacle(-2.35, -0.68, 0.56, 2.98);
+  wallUnit(mesh);
+  obstacle(1.94, -2.53, 0.41, 0.82);
+  chinaCabinet(mesh);
+  panel([2.325, 1.26, -1.59], 'z', 'y', 2.07, 1.31, 0xffffff, 'rug');
+  obstacle(1.35, -1.64, 1, 1.95);
+  sofaBed(mesh, dusty);
+  obstacle(1.69, 0.34, 0.48, 0.43);
+  floorLamp(mesh);
+  obstacle(0.55, -3.45, 0.92, 0.99);
+  armchair(mesh);
+  obstacle(-0.43, -3.30, 0.82, 0.62);
+  teaTable(mesh, dusty);
 
-  return { faces, obstacles, chair };
+  obstacle(0.28, 2.68, 2.07, 0.77);
+  desk(mesh, dusty);
+  const seat = new Mesh();
+  deskChair(seat, chair.x, chair.z);
+  chair.faces = seat.faces;
+  renderer.setShadows(contactShadows(obstacles));
+  return { faces: mesh.faces, obstacles, chair };
+}
+
+function wallDecor(m) {
+  for (const [x, y, w, h, photo] of [
+    [0.19, 1.59, 0.58, 0.49, 'family'], [0.82, 1.37, 0.34, 0.40, 'photo'], [1.25, 1.92, 0.38, 0.44, 'family'],
+  ]) {
+    m.block(x, y, -3.44, w, h, 0.054, MAHOGANY, 'wood');
+    m.panel([x + 0.035, y + 0.035, -3.38], 'x', 'y', w - 0.07, h - 0.07, 0xffffff, photo);
+  }
+  const x = -0.25;
+  m.oval(x, 2.44, -3.366, 0.18, 0.137, 0.064, WALNUT);
+  m.block(x - 0.2, 1.72, -3.44, 0.40, 0.77, 0.137, WALNUT, 'wood');
+  for (const y of [1.71, 2.46]) m.block(x - 0.23, y, -3.45, 0.46, 0.044, 0.18, HONEY, 'wood');
+  for (const s of [-1, 1]) {
+    m.block(x + 0.178 * s - 0.012, 1.755, -3.31, 0.024, 0.70, 0.036, HONEY);
+    const y = 1.33 + s * 0.05;
+    m.tube([x + 0.065 * s, 1.72, -3.39], [x + 0.065 * s, y, -3.39], 0.005, MAHOGANY, 0.005, 5);
+    m.oval(x + 0.065 * s, y, -3.39, 0.031, 0.11, 0.032, BRASS);
+  }
+  m.tube([x, 2.27, -3.31], [x, 2.27, -3.27], 0.165, BRASS, 0.165, 32);
+  m.panel([x - 0.15, 2.12, -3.26], 'x', 'y', 0.30, 0.30, 0xfff0ce, 'dial');
+  m.tube([x, 1.92, -3.31], [x, 1.92, -3.29], 0.14, 0x341e21, 0.14, 24);
+  m.block(x - 0.01, 1.91, -3.29, 0.02, 0.15, 0.01, BRASS);
+  m.oval(x, 1.91, -3.27, 0.088, 0.091, 0.03, BRASS);
+}
+
+function books(m, x, y, z, count) {
+  const covers = [0x495655, 0x9e3930, 0xd6954e, 0x5c3040, 0x5e663e, 0xa64032, 0xb5783e];
+  for (let i = 0; i < count; i++) {
+    const h = 0.235 + 0.061 * Math.cos(i * 2.7 + y);
+    const w = 0.043 + 0.015 * (i % 3);
+    m.block(x, y, z, 0.20, h, w, covers[i % covers.length]);
+    m.block(x - 0.002, y + h - 0.07, z, 0.204, 0.009, w, BRASS);
+    z += w + 0.005;
+  }
+}
+
+function wallUnit(m) {
+  const wood = (...args) => m.block(...args, WALNUT, 'wood');
+  wood(-2.346, 0, -0.68, 0.44, 2.55, 2.98);
+  m.block(-1.90, 0.63, -0.66, 0.02, 1.21, 2.93, 0x422321);
+  for (const y of [0.07, 0.60, 1.81, 2.54]) {
+    wood(-2.34, y, -0.69, 0.56, 0.044, 3.0);
+  }
+  for (const z of [-0.68, 0.13, 1.34, 2.25]) wood(-2.33, 0.1, z, 0.53, 2.44, 0.049);
+  for (let i = 0; i < 6; i++) {
+    const z = -0.66 + i * 0.49;
+    for (const [y, h] of [[0.10, 0.49], [1.86, 0.67]]) {
+      wood(-1.92, y, z, 0.115, h, 0.48);
+      m.panel([-1.799, y + 0.04, z + 0.036], 'z', 'y', 0.408, h - 0.08, 0xa4532b, 'wood');
+      m.block(-1.79, y + h * 0.38, z + (i % 2 ? 0.047 : 0.42), 0.025, 0.127, 0.015, BRASS);
+    }
+  }
+  for (const z of [-0.62, 1.40]) {
+    for (let i = 0; i < 3; i++) {
+      const y = 0.644 + i * 0.39;
+      if (i) wood(-2.27, y - 0.03, z, 0.47, 0.03, 0.76);
+      books(m, -2.04, y, z + 0.032, 10 - i);
+    }
+  }
+  wood(-2.30, 1.395, 0.16, 0.50, 0.043, 1.21);
+  books(m, -2.04, 1.44, 0.35, 13);
+  // A deep CRT case and a row of tuning buttons.
+  m.block(-2.24, 0.665, 0.26, 0.49, 0.663, 0.986, 0x392c2e);
+  m.block(-1.75, 0.717, 0.30, 0.027, 0.57, 0.75, 0x191820);
+  m.panel([-1.719, 0.738, 0.323], 'z', 'y', 0.707, 0.53, 0x313739, 'glass');
+  for (const y of [0.91, 1.16]) {
+    m.tube([-1.75, y, 1.151], [-1.70, y, 1.151], 0.057, 0x675348);
+  }
+  for (let i = 0; i < 5; i++) m.block(-1.751, 0.75 + i * 0.019, 1.08, 0.01, 0.008, 0.135, 0x171622);
+}
+
+function chinaCabinet(m) {
+  const wood = (...args) => m.block(...args, WALNUT, 'wood');
+  m.block(2.28, 0.04, -2.514, 0.06, 2.36, 0.788, MAHOGANY, 'wood');
+  for (const z of [-2.53, -1.75]) wood(1.95, 0.07, z, 0.39, 2.33, 0.04);
+  for (const y of [0.06, 0.77, 1.29, 1.81, 2.37]) wood(1.93, y, -2.54, 0.41, 0.043, 0.84);
+  for (const i of [0, 1]) {
+    const z = -2.515 + i * 0.39;
+    wood(1.96, 0.105, z, 0.34, 0.655, 0.38);
+    m.panel([1.954, 0.15, z + 0.03], 'z', 'y', 0.32, 0.555, 0x984625, 'wood');
+    m.block(1.93, 0.56, z + (i ? 0.05 : 0.314), 0.032, 0.107, 0.018, BRASS);
+  }
+  books(m, 2.02, 0.816, -2.47, 7);
+  for (const z of [-2.37, -2.16, -1.95]) {
+    const color = 0xffdca2;
+    m.tube([2.11, 1.858, z], [2.11, 1.87, z], 0.074, color);
+    m.tube([2.11, 1.87, z], [2.11, 2.01, z], 0.01, color);
+    m.tube([2.11, 2.0, z], [2.11, 2.08, z], 0.016, color, 0.081);
+    m.tube([2.11, 2.08, z], [2.11, 2.21, z], 0.081, color, 0.078);
+  }
+  for (let i = 0; i < 4; i++) {
+    const y = 1.34 + i * 0.033;
+    m.tube([2.12, y, -2.29], [2.12, y + 0.04, -2.29], 0.126, IVORY, 0.16, 20);
+  }
+  m.tube([2.21, 1.51, -1.95], [2.18, 1.51, -1.95], 0.17, IVORY, 0.17, 24);
+  m.tube([2.18, 1.51, -1.95], [2.17, 1.51, -1.95], 0.117, 0x87615b, 0.108, 24);
+  m.tube([2.17, 1.51, -1.95], [2.16, 1.51, -1.95], 0.093, IVORY);
+  wood(1.952, 1.33, -2.13, 0.03, 1.04, 0.025);
+  m.block(2.01, 2.42, -2.33, 0.23, 0.06, 0.34, 0x973435);
+  m.block(2.04, 2.48, -2.39, 0.23, 0.05, 0.34, 0x6a754c);
+}
+
+function sofaBed(m, dusty) {
+  m.block(1.42, 0.066, -1.61, 0.85, 0.203, 1.90, MAHOGANY, 'wood');
+  m.block(1.40, 0.209, -1.61, 0.91, 0.05, 1.9, HONEY, 'wood');
+  for (const z of [-1.51, -0.661]) {
+    const seat = m.cushion(1.35, 0.257, z, 0.761, 0.236, 0.842, 0.088, 0xcc532b, 'weave');
+    dusty(seat, 'bed');
+    m.cushion(1.99, 0.43, z, 0.238, 0.68, 0.842, 0.106, 0xc6532f, 'weave', false, 0.126);
+  }
+  for (const z of [-1.64, 0.18]) {
+    m.cushion(1.35, 0.085, z, 0.90, 0.56, 0.132, 0.065, 0x9c422b);
+    m.cushion(1.62, 0.488, z, 0.59, 0.26, 0.132, 0.08, 0x983722);
+    m.cushion(2.01, 0.47, z, 0.27, 0.68, 0.132, 0.112, WALNUT, 'wood', false, 0.066);
+    m.cushion(1.36, 0.637, z - 0.006, 0.31, 0.036, 0.146, 0.016, HONEY, 'wood');
+    m.cushion(1.675, 0.732, z - 0.006, 0.37, 0.039, 0.146, 0.017, HONEY, 'wood');
+  }
+}
+
+function floorLamp(m) {
+  const stem = (from, to, r, color, top = r, style) =>
+    m.tube([1.91, from, 0.56], [1.91, to, 0.56], r, color, top, 32, style);
+  stem(0, 0.047, 0.218, 0x804025);
+  stem(0.047, 0.088, 0.218, BRASS, 0.084);
+  stem(0.088, 1.371, 0.023, BRASS);
+  stem(1.20, 1.62, 0.32, 0xffb348, 0.178, 'shade');
+  stem(1.189, 1.21, 0.324, 0xa65929);
+  stem(1.617, 1.635, 0.183, 0xb46632);
+  stem(1.635, 1.641, 0.163, IVORY);
+  m.tube([1.753, 1.285, 0.54], [1.753, 1.06, 0.54], 0.003, WALNUT);
+  m.oval(1.753, 1.05, 0.54, 0.014, 0.026, 0.014, BRASS);
+}
+
+function armchair(m) {
+  for (const x of [0.62, 1.40]) {
+    for (const s of [-1, 1]) {
+      m.tube([x, 0.01, -2.91 + 0.361 * s], [x, 0.643, -2.91 + 0.256 * s], 0.023, WALNUT, 0.037, 7);
+    }
+    m.cushion(x - 0.056, 0.602, -3.246, 0.112, 0.061, 0.751, 0.03, HONEY, 'wood', true);
+  }
+  m.block(0.64, 0.27, -3.25, 0.736, 0.074, 0.738, WALNUT, 'wood');
+  const seat = m.cushion(0.66, 0.323, -3.246, 0.694, 0.164, 0.752, 0.074, 0xf3ab48, 'plaid', true);
+  tabletopShadows(seat, (ctx, color) => ellipse(ctx, 1.02, -2.77, 0.264, 0.166, color));
+  m.cushion(0.66, 0.419, -3.198, 0.694, 0.743, 0.183, 0.089, 0xf1a440, 'plaid', true, 0.254);
+  for (const x of [0.863, 1.154]) m.oval(x, 0.84, -3.116, 0.023, 0.023, 0.016, WALNUT);
+  // A calico sleeping on the seat.
+  m.oval(1.08, 0.592, -2.817, 0.208, 0.13, 0.157, IVORY);
+  m.oval(1.14, 0.651, -2.814, 0.125, 0.098, 0.136, 0xc76929);
+  m.oval(1.012, 0.625, -2.812, 0.104, 0.103, 0.161, 0x553832);
+  m.oval(0.883, 0.578, -2.728, 0.123, 0.097, 0.115, IVORY, 18);
+  for (const s of [-1, 1]) {
+    const x = 0.883 + 0.063 * s;
+    m.tube([x, 0.632, -2.732], [x + 0.029 * s, 0.704, -2.722], 0.049, 0xc26c35, 0.006, 5);
+    m.oval(x, 0.596, -2.628, 0.018, 0.005, 0.005, 0x462a29, 6);
+    m.oval(x, 0.509, -2.647, 0.061, 0.026, 0.048, IVORY, 8);
+  }
+  m.oval(0.883, 0.565, -2.611, 0.012, 0.008, 0.005, 0x97433a);
+  m.oval(1.112, 0.534, -2.656, 0.156, 0.038, 0.046, 0xc76929);
+}
+
+function teaTable(m, dusty) {
+  for (const x of [-0.382, 0.31]) for (const z of [-3.25, -2.762]) {
+    m.tube([x, 0.01, z], [x, 0.482, z], 0.023, WALNUT, 0.037, 6);
+  }
+  m.block(-0.385, 0.361, -3.246, 0.73, 0.115, 0.51, WALNUT, 'wood');
+  const top = m.block(-0.43, 0.466, -3.30, 0.82, 0.057, 0.62, HONEY, 'wood').top;
+  tabletopShadows(top, (ctx, color) => {
+    ctx.fillRect(-0.35, -3.094, 0.28, 0.21);
+    ellipse(ctx, 0.17, -2.98, 0.118, 0.118, color);
+    ellipse(ctx, 0.253, -3.03, 0.09, 0.074, color);
+  });
+  dusty(top, 'cabinet', (u, v) => Math.hypot(u - 0.60, v - 0.32) < 0.13
+    || (u >= 0.081 && u <= 0.36 && v >= 0.206 && v <= 0.415));
+  m.tube([0.17, 0.524, -2.98], [0.17, 0.542, -2.98], 0.10, 0xd79c6d, 0.124, 24);
+  m.tube([0.17, 0.542, -2.98], [0.17, 0.545, -2.98], 0.115, 0xdeba95, 0.111, 24);
+  m.tube([0.17, 0.545, -2.98], [0.17, 0.684, -2.98], 0.054, 0xebcc9f, 0.086, 20);
+  m.tube([0.17, 0.654, -2.98], [0.17, 0.661, -2.98], 0.081, 0xa4553a, 0.082, 20);
+  m.tube([0.17, 0.684, -2.98], [0.17, 0.687, -2.98], 0.075, 0x723417);
+  m.tube([0.274, 0.591, -2.98], [0.274, 0.65, -2.98], 0.014, IVORY);
+  for (const y of [0.591, 0.65]) m.tube([0.226, y, -2.98], [0.274, y, -2.98], 0.014, IVORY);
+  m.block(-0.35, 0.524, -3.094, 0.28, 0.028, 0.21, 0x873830);
+  for (const x of [-0.344, -0.21]) {
+    m.block(x, 0.552, -3.09, 0.13, 0.006, 0.198, IVORY);
+    for (let i = 0; i < 8; i++) m.panel([x + 0.016, 0.56, -3.07 + 0.02 * i], 'x', 'z', 0.096, 0.005, 0xa57756);
+  }
+}
+
+function desk(m, dusty) {
+  const plastic = 0x40353a;
+  const top = m.block(0.28, 0.756, 2.68, 2.07, 0.074, 0.765, 0xc07d49, 'wood').top;
+  m.block(0.33, 0, 3.25, 1.94, 0.76, 0.121, WALNUT, 'wood');
+  for (const x of [0.312, 2.23]) m.block(x, 0, 2.72, 0.065, 0.76, 0.69, WALNUT, 'wood');
+  for (let i = 0; i < 3; i++) {
+    m.block(1.82, 0.02 + i * 0.245, 2.75, 0.41, 0.239, 0.581, HONEY, 'wood');
+    m.block(1.946, 0.16 + i * 0.245, 2.721, 0.15, 0.028, 0.036, BRASS);
+  }
+  const footprints = [];
+  function device(x, z, width, depth, height, color, clean = true) {
+    footprints.push({ x, z, width, depth });
+    const surface = m.block(x, 0.83, z, width, height, depth, color).top;
+    if (clean) dusty(surface, 'desk');
+    return surface;
+  }
+  dusty(top, 'desk', (u, v) => footprints.some(b => inside(u + 0.28, v + 2.68, b)));
+  device(1.93, 2.90, 0.263, 0.438, 0.492, plastic);
+  m.panel([1.958, 1.20, 2.896], 'x', 'y', 0.207, 0.044, 0x17141c);
+  m.panel([2.105, 1.132, 2.896], 'x', 'y', 0.018, 0.018, 0x79ffee);
+  device(1.013, 3.102, 0.444, 0.239, 0.029, plastic, false);
+  m.block(1.185, 0.859, 3.186, 0.113, 0.207, 0.069, plastic);
+  m.block(0.789, 0.984, 3.161, 0.894, 0.515, 0.074, plastic);
+  dusty(m.panel([0.811, 1.022, 3.156], 'x', 'y', 0.85, 0.455, 0xffffff, 'desktop'), 'desk');
+  device(0.956, 2.798, 0.568, 0.171, 0.037, 0x51474a).style = 'keys';
+  const mouse = { x: 0.681, z: 2.823, width: 0.101, depth: 0.13 };
+  device(mouse.x, mouse.z, mouse.width, mouse.depth, 0.048, plastic);
+  const mat = device(0.595, 2.735, 0.281, 0.306, 0.006, 0x833635, false);
+  dusty(mat, 'desk', (u, v) => inside(u + 0.595, v + 2.735, mouse));
+  m.tube([0.56, 0.83, 3.204], [0.56, 1.018, 3.204], 0.063, IVORY, 0.082);
+  footprints.push({ x: 0.484, z: 3.13, width: 0.15, depth: 0.15 });
+  tabletopShadows(top, ctx => {
+    for (const b of footprints) ctx.fillRect(b.x, b.z, b.width, b.depth);
+    ctx.fillRect(0.8, 3.18, 0.89, 0.21);
+  });
+  for (let i = -1; i < 2; i++) {
+    const tip = [0.56 + i * 0.104, 1.167 - i * 0.054, 3.204 + i * 0.027];
+    m.tube([0.56, 0.885, 3.20], tip, 0.016, i ? 0xf2ab35 : 0x9a3e2e, 0.016, 6);
+    m.tube(tip, [tip[0] + i * 0.012, tip[1] + 0.042, tip[2]], 0.016, IVORY, 0.002, 6);
+  }
+}
+
+function deskChair(m, x, z) {
+  const fabric = 0x526266;
+  const metal = 0x43333a;
+  m.cushion(x, 0.419, z, 0.57, 0.102, 0.59, 0.046, fabric, 'plain', true);
+  m.cushion(x, 0.511, z, 0.57, 0.592, 0.124, 0.057, fabric, 'plain', true);
+  m.tube([x + 0.285, 0.078, z + 0.30], [x + 0.285, 0.42, z + 0.30], 0.049, metal);
+  m.block(x + 0.014, 0.039, z + 0.256, 0.54, 0.064, 0.085, metal);
+  m.block(x + 0.244, 0.039, z + 0.027, 0.087, 0.064, 0.542, metal);
 }

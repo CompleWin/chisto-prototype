@@ -57,7 +57,9 @@ class CleaningAudio {
     noise().connect(filter('bandpass', 900, 0.8)).connect(rag);
     noise().connect(filter('bandpass', 3800, 1.6)).connect(brush);
 
-    this.nodes = { master, vacuum, crackle, rag, brush, vacuumFilter, motor, buffer };
+    this.bookDrop = new Audio('sounds/falling-book.wav');
+    this.cupBreak = new Audio('sounds/china-cup-breaks.wav');
+    this.nodes = { master, vacuum, crackle, rag, brush, vacuumFilter, motor };
     this.context = context;
   }
 
@@ -74,48 +76,19 @@ class CleaningAudio {
     brush.gain.setTargetAtTime(active && tool === 2 ? (0.03 + speed * 0.32) * (0.55 + Math.random() * 0.45) : 0, now, 0.02);
   }
 
-  impact(frequency, level, seconds, delay = 0, noise = false) {
-    const ctx = this.context;
-    if (!ctx || ctx.state !== 'running') return;
-    const start = ctx.currentTime + delay;
-    const envelope = ctx.createGain();
-    envelope.gain.setValueAtTime(0, start);
-    envelope.gain.linearRampToValueAtTime(level, start + 0.0015);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
-    envelope.connect(this.nodes.master);
-    const source = noise ? ctx.createBufferSource() : ctx.createOscillator();
-    if (noise) {
-      source.buffer = this.nodes.buffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = frequency;
-      source.connect(filter).connect(envelope);
-    } else {
-      source.frequency.value = frequency;
-      source.connect(envelope);
-    }
-    source.start(start);
-    source.stop(start + seconds);
+  impact(sound) {
+    if (!sound) return;
+    sound.volume = this.nodes.master.gain.value;
+    sound.currentTime = 0;
+    sound.play().catch(error => console.warn('Не удалось воспроизвести звук удара', error));
   }
 
   thud() {
-    this.impact(112, 0.39, 0.19);
-    this.impact(415, 0.68, 0.16, 0, true);
-    this.impact(1500, 0.23, 0.12, 0.036, true);
+    this.impact(this.bookDrop);
   }
 
   smash() {
-    // Initial crack, short inharmonic ceramic resonances, then smaller impacts.
-    this.impact(155, 0.31, 0.115);
-    this.impact(2100, 0.88, 0.17, 0, true);
-    for (const hz of [827, 1521, 2374, 3314, 5620]) this.impact(hz, 0.105, 0.29);
-    for (const delay of [0.026, 0.042, 0.067, 0.093, 0.144, 0.172, 0.23, 0.33, 0.49, 0.61]) {
-      const volume = 0.14 * Math.exp(-3.2 * delay);
-      const hz = 1190 + Math.random() * 2300;
-      this.impact(hz, volume, 0.25, delay);
-      this.impact(hz * 1.63, volume * 0.7, 0.15, delay);
-      this.impact(4700, volume * 2.5, 0.085, delay, true);
-    }
+    this.impact(this.cupBreak);
   }
 
   chime(won) {

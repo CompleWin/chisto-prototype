@@ -12,7 +12,7 @@
     { floor: 'mid', carpet: 'strong', surface: 'weak' },
   ];
   const CELL_SIZE = 0.05;
-  const ZONE_DONE_AT = 0.99;
+  const ZONE_DONE_AT = 0.97;
   const HINT_DURATION = 3;
   const REACH = 2.3;
   const PLAYER_RADIUS = 0.21;

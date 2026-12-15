@@ -77,31 +77,14 @@
   }));
 
   const { halfWidth, halfDepth } = ROOM;
-  const { faces: roomFaces, obstacles, chair } = buildRoom(renderer, CELL_SIZE);
+  const { faces, obstacles, chair } = buildRoom(renderer, CELL_SIZE);
+  const roomFaces = faces.concat(chair.faces);
+  const roomMesh = renderer.prepare(faces);
+  const chairMesh = renderer.prepare(chair.faces);
   const chairHome = { x: chair.x, z: chair.z };
   const dustyFaces = roomFaces.filter(surface => surface.dust);
 
-  function toolPart(x, y, z, width, height, depth, colors) {
-    return Object.values(box({ x, y, z, width, height, depth }, colors));
-  }
-
-  const equipment = [
-    [
-      ...toolPart(-0.12, -0.035, -0.25, 0.23, 0.08, 0.16, [0xb85345, 0x974137, 0x78332c]),
-      ...toolPart(-0.12, -0.055, -0.25, 0.23, 0.02, 0.16, [0x353d3a, 0x2d3533, 0x202625]),
-      ...toolPart(-0.015, -0.045, -0.11, 0.05, 0.055, 0.41, [0x8b9791, 0x646e69, 0x4e5752]),
-    ],
-    [
-      ...toolPart(-0.10, -0.018, -0.20, 0.22, 0.034, 0.23, [0xc8ab60, 0x9b7f3c, 0x8a6b34]),
-      ...toolPart(-0.085, 0.016, -0.17, 0.18, 0.012, 0.045, [0xe2c982, 0xad9250, 0xb29855]),
-    ],
-    [
-      ...toolPart(-0.11, -0.006, -0.22, 0.23, 0.048, 0.13, [0x8e5637, 0x77482e, 0x643e2a]),
-      ...toolPart(-0.03, 0.03, -0.12, 0.066, 0.046, 0.27, [0xb0764c, 0x8e5939, 0x7d5033]),
-      ...[-0.10, -0.056, -0.012, 0.032, 0.076].flatMap(x =>
-        toolPart(x, -0.044, -0.21, 0.034, 0.038, 0.11, [0xceb489, 0xb79b73, 0xa18664])),
-    ],
-  ];
+  const equipment = buildEquipment().map(mesh => renderer.prepare(mesh.faces));
 
   function hash(x, y, seed) {
     let value = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 982451653);
@@ -240,8 +223,8 @@
     let nearest = Infinity;
     for (const surface of roomFaces) {
       if (surface.plane) {
-        const distance = intersectFacet(surface, eye, direction);
-        if (distance !== null && distance < nearest) {
+        const distance = intersectFacet(surface, eye, direction, nearest);
+        if (distance !== null) {
           nearest = distance;
           hit = null;
         }
@@ -474,17 +457,16 @@
     const hintLeft = active ? (highlightUntil - now) / 1000 : 0;
     hint.classList.toggle('active', hintLeft > 0);
     const highlight = hintLeft > 0 ? 0.68 * Math.min(1, hintLeft * 4) : 0;
-    renderer.beginFrame();
-    renderer.setCamera(eye, right, up, forward);
-    for (const surface of roomFaces) renderer.draw(surface, highlight);
-
+    renderer.beginFrame({ eye, right, up, forward }, chair, highlight);
+    renderer.draw(roomMesh);
+    renderer.draw(chairMesh, [chair.x - chairHome.x, 0, chair.z - chairHome.z]);
+    renderer.drawMotes(now);
     if (active) {
       renderer.beginEquipment();
-      const motion = working ? Math.sin(now * 0.014) * 0.018 : 0;
-      const rightSide = Math.min(1, canvas.width / canvas.height);
-      const offset = [0.42 * rightSide + motion, -0.36, -0.64];
-      for (const part of equipment[tool]) renderer.draw(part, 0, offset);
+      const motion = working ? Math.sin(now * 0.014) : 0;
+      renderer.draw(equipment[tool], [motion * 0.018, 0, motion * 0.022]);
     }
+    renderer.finishFrame();
     needsRender = false;
   }
 

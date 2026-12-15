@@ -11,14 +11,6 @@
     { floor: 'mid', carpet: 'weak', surface: 'strong' },
     { floor: 'mid', carpet: 'strong', surface: 'weak' },
   ];
-  const ZONE_MATERIAL = {
-    floor: 'floor',
-    carpet: 'carpet',
-    cabinet: 'surface',
-    bed: 'surface',
-    windowSill: 'surface',
-    desk: 'surface',
-  };
   const CELL_SIZE = 0.05;
   const ZONE_DONE_AT = 0.99;
   const HINT_DURATION = 3;
@@ -46,6 +38,10 @@
   const audio = new CleaningAudio();
   let renderer;
   let active = false;
+  let freePointer = false;
+  let lockUnavailable = false;
+  let edgeTurn = 0;
+  let edgeTilt = 0;
   let started = false;
   let won = false;
   let cleaning = false;
@@ -70,8 +66,9 @@
     return;
   }
 
-  const zones = Object.fromEntries(Object.entries(ZONE_MATERIAL).map(([id, material]) => {
-    const row = document.querySelector(`[data-progress="${id}"]`);
+  const zones = Object.fromEntries([...progress.children].map(row => {
+    const id = row.dataset.progress;
+    const material = id === 'floor' || id === 'carpet' ? id : 'surface';
     return [id, { material, initial: 0, remaining: 0, done: false, shown: -1, row,
       meter: row.querySelector('progress'), label: row.querySelector('output') }];
   }));
@@ -82,9 +79,10 @@
   const roomMesh = renderer.prepare(faces);
   const chairMesh = renderer.prepare(chair.faces);
   const chairHome = { x: chair.x, z: chair.z };
-  const dustyFaces = roomFaces.filter(surface => surface.dust);
+  const dustMaps = [...new Set(roomFaces.map(surface => surface.dust).filter(Boolean))];
 
   const equipment = buildEquipment().map(mesh => renderer.prepare(mesh.faces));
+  const props = new Props(renderer, audio, aim);
 
   function hash(x, y, seed) {
     let value = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 982451653);
@@ -116,7 +114,7 @@
       zone.remaining = 0;
       zone.done = false;
     }
-    dustyFaces.forEach(({ dust }, faceIndex) => {
+    dustMaps.forEach((dust, faceIndex) => {
       const zone = zones[dust.zone];
       const offset = seed + faceIndex * 13;
       for (let row = 0; row < dust.rows; row++) {
@@ -129,7 +127,7 @@
             : 0.34 + 0.52 * cloud + 0.17 * grain;
           dust.pixels[index * 2] = Math.round(255 * (grain * 0.40 + cloud * 0.60));
           setDust(dust, index, amount);
-          zone.initial += dust.amount[index];
+          zone.initial += dust.amount[index] * dust.weight;
         }
       }
       renderer.updateDustTexture(dust);
@@ -226,7 +224,7 @@
         const distance = intersectFacet(surface, eye, direction, nearest);
         if (distance !== null) {
           nearest = distance;
-          hit = null;
+          hit = { surface, distance };
         }
         continue;
       }
@@ -241,7 +239,13 @@
       nearest = distance;
       hit = { surface, u, v, distance };
     }
-    return hit?.surface.dust ? hit : null;
+    const dust = hit?.surface.dust;
+    if (dust?.project) {
+      const [u, v] = dust.project(eye.map((value, i) => value + direction[i] * nearest));
+      hit.u = u * dust.width;
+      hit.v = v * dust.height;
+    }
+    return hit;
   }
 
   function scrub(dust, u, v, level, dt) {
@@ -267,14 +271,14 @@
         removed += before - dust.amount[index];
       }
     }
-    return removed;
+    return removed * dust.weight;
   }
 
   function clean(hit, level, dt) {
     const { surface, u, v } = hit;
     const { dust } = surface;
     const zone = zones[dust.zone];
-    const from = previousHit?.surface === surface && Math.hypot(u - previousHit.u, v - previousHit.v) < 0.85
+    const from = previousHit?.surface.dust === dust && Math.hypot(u - previousHit.u, v - previousHit.v) < 0.85
       ? previousHit : hit;
     const steps = Math.max(1, Math.ceil(Math.hypot(u - from.u, v - from.v) / CELL_SIZE));
     let removed = 0;
@@ -288,10 +292,10 @@
     if (zone.remaining <= zone.initial * (1 - ZONE_DONE_AT)) {
       zone.remaining = 0;
       zone.done = true;
-      for (const other of dustyFaces) {
-        if (other.dust.zone !== dust.zone) continue;
-        for (let index = 0; index < other.dust.amount.length; index++) setDust(other.dust, index, 0);
-        renderer.updateDustTexture(other.dust);
+      for (const other of dustMaps) {
+        if (other.zone !== dust.zone) continue;
+        for (let index = 0; index < other.amount.length; index++) setDust(other, index, 0);
+        renderer.updateDustTexture(other);
       }
       const allDone = Object.values(zones).every(item => item.done);
       audio.chime(allDone);
@@ -330,7 +334,10 @@
   }
 
   function resetRoom() {
+    overlay.classList.remove('won');
+    document.getElementById('hud').hidden = false;
     Object.assign(player, HOME);
+    props.reset();
     placeChair(chairHome.x, chairHome.z);
     selectTool(0);
     resetDust();
@@ -342,6 +349,7 @@
 
   function stopInput() {
     keys.clear();
+    edgeTurn = edgeTilt = 0;
     cleaning = false;
     previousHit = null;
     audio.update(tool, false);
@@ -349,36 +357,19 @@
 
   function finish() {
     won = true;
-    active = false;
-    stopInput();
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    overlay.classList.add('won');
+    document.getElementById('hud').hidden = true;
     title.textContent = 'Чисто!';
     summary.textContent = 'Вся комната убрана.';
     button.textContent = 'Убрать заново';
-    overlay.hidden = false;
-    button.focus();
+    setPlaying(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
   }
 
-  function pointerError() {
-    showError('Браузер не передал управление мышью. Нажми кнопку ещё раз.');
-  }
-
-  button.addEventListener('click', async () => {
-    error.hidden = true;
-    audio.start();
-    try {
-      if (typeof canvas.requestPointerLock !== 'function') {
-        showError('Для управления нужна мышь и браузер с поддержкой захвата указателя.');
-        return;
-      }
-      await canvas.requestPointerLock();
-    } catch {
-      pointerError();
-    }
-  });
-  document.addEventListener('pointerlockerror', pointerError);
-  document.addEventListener('pointerlockchange', () => {
-    active = document.pointerLockElement === canvas;
+  function setPlaying(playing, unlocked = false) {
+    active = playing;
+    freePointer = unlocked;
+    canvas.style.cursor = unlocked ? 'none' : '';
     stopInput();
     if (active) {
       if (won) resetRoom();
@@ -395,17 +386,49 @@
       button.focus();
     }
     needsRender = true;
+  }
+
+  // Embedded browsers can reject a second pointer lock. Keep mouse look and
+  // continue turning at the edge until the cursor moves back into the room.
+  function useFreePointer() {
+    lockUnavailable = true;
+    if (!active && document.hasFocus()) setPlaying(true, true);
+  }
+  button.addEventListener('click', async () => {
+    audio.start();
+    if (lockUnavailable) return useFreePointer();
+    try {
+      await canvas.requestPointerLock();
+    } catch {
+      useFreePointer();
+    }
   });
+  document.addEventListener('pointerlockerror', useFreePointer);
+  document.addEventListener('pointerlockchange', () => setPlaying(document.pointerLockElement === canvas));
   document.addEventListener('mousemove', event => {
     if (!active) return;
+    if (freePointer) {
+      edgeTurn = Number(event.clientX >= innerWidth - 8) - Number(event.clientX <= 7);
+      edgeTilt = Number(event.clientY <= 7) - Number(event.clientY >= innerHeight - 8);
+    }
     player.yaw += event.movementX * 0.0024;
     player.pitch = clamp(player.pitch - event.movementY * 0.0024, -1.54, 1.54);
   });
+  function interact(toss = false) {
+    cleaning = false;
+    previousHit = null;
+    props.interact(camera(), REACH, toss);
+  }
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('mouseleave', () => { edgeTurn = edgeTilt = 0; });
   canvas.addEventListener('mousedown', event => {
-    if (active && event.button === 0) {
-      cleaning = true;
-      event.preventDefault();
+    if (!active) return;
+    if (event.button === 2) interact();
+    if (event.button === 0) {
+      if (props.held) interact(true);
+      else cleaning = true;
     }
+    event.preventDefault();
   });
   window.addEventListener('mouseup', event => {
     if (event.button !== 0) return;
@@ -417,15 +440,17 @@
     event.preventDefault();
     selectTool((tool + Math.sign(event.deltaY) + TOOLS.length) % TOOLS.length);
   }, { passive: false });
-  window.addEventListener('blur', stopInput);
+  window.addEventListener('blur', () => freePointer ? setPlaying(false) : stopInput());
   window.addEventListener('resize', () => { needsRender = true; });
   window.addEventListener('keydown', event => {
     if (!active) return;
     if (event.code === 'Escape') {
-      document.exitPointerLock();
+      if (freePointer) setPlaying(false);
+      else document.exitPointerLock();
       return;
     }
     keys.add(event.code);
+    if (event.code === 'KeyE' && !event.repeat) interact();
     const match = /^(?:Digit|Numpad)([1-3])$/.exec(event.code);
     if (match && !event.repeat) selectTool(Number(match[1]) - 1);
     if (event.code === 'KeyQ' && !event.repeat) highlightUntil = performance.now() + HINT_DURATION * 1000;
@@ -437,12 +462,19 @@
     const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
     requestAnimationFrame(frame);
-    if (!active && !needsRender) return;
-    if (active) move(dt);
+    // Let a throw or escape already in progress finish behind the lettering.
+    const settling = won && (props.book.velocity || props.cup.velocity || props.shards.length);
+    if (!active && !settling && !needsRender) return;
+    if (active) {
+      player.yaw += edgeTurn * dt * 1.65;
+      player.pitch = clamp(player.pitch + edgeTilt * dt * 1.25, -1.54, 1.54);
+      move(dt);
+    }
+    if (active || settling) props.update(dt);
     const { eye, right, up, forward } = camera();
     const hit = active ? aim(eye, forward) : null;
-    const zone = hit?.surface.dust.zone;
-    const contact = hit && hit.distance <= REACH;
+    const zone = hit?.surface.dust?.zone;
+    const contact = zone && hit.distance <= REACH;
     if (cleaning && contact) showProgress(zone);
     const working = cleaning && contact && !zones[zone].done;
     const speed = contact && previousHit?.surface === hit.surface && dt > 0
@@ -458,13 +490,18 @@
     hint.classList.toggle('active', hintLeft > 0);
     const highlight = hintLeft > 0 ? 0.68 * Math.min(1, hintLeft * 4) : 0;
     renderer.beginFrame({ eye, right, up, forward }, chair, highlight);
+    props.shadows();
     renderer.draw(roomMesh);
     renderer.draw(chairMesh, [chair.x - chairHome.x, 0, chair.z - chairHome.z]);
-    renderer.drawMotes(now);
+    props.draw();
+    if (!won) renderer.drawMotes(now);
     if (active) {
       renderer.beginEquipment();
       const motion = working ? Math.sin(now * 0.014) : 0;
-      renderer.draw(equipment[tool], [motion * 0.018, 0, motion * 0.022]);
+      if (props.held) props.drawHeld();
+      else if (cleaning || props.toolDrop < 1) {
+        renderer.draw(equipment[tool], [motion * 0.018, cleaning ? 0 : -props.toolDrop * 0.55, motion * 0.022]);
+      }
     }
     renderer.finishFrame();
     needsRender = false;

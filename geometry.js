@@ -65,6 +65,18 @@ function delta(a, b) {
   return a.map((c, i) => c - b[i]);
 }
 
+// Column-major basis, local +Z is forward.
+function rotation(yaw = 0, pitch = 0, roll = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const a = Math.cos(pitch), b = Math.sin(pitch);
+  const d = Math.cos(roll), e = Math.sin(roll);
+  return [
+    c*d + s*b*e, a*e, -s*d + c*b*e,
+    -c*e + s*b*d, a*d, s*e + c*b*d,
+    s*a, -b, c*a,
+  ];
+}
+
 // Axis-aligned panels retain their local coordinates for cleaning. Curves use
 // the same triangles for rendering and occlusion of the player's cleaning ray.
 class Mesh {

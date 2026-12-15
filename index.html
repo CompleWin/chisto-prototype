@@ -9,6 +9,8 @@
 <script defer src="renderer.js"></script>
 <script defer src="geometry.js"></script>
 <script defer src="room.js"></script>
+<script defer src="cat.js"></script>
+<script defer src="props.js"></script>
 <script defer src="equipment.js"></script>
 <script defer src="audio.js"></script>
 <script defer src="game.js"></script>
@@ -21,9 +23,13 @@
       <div class="progress-row" data-progress="floor" hidden><span>Пол</span><progress max="100" value="0" aria-label="Пол"></progress><output>0%</output></div>
       <div class="progress-row" data-progress="carpet" hidden><span>Ковёр</span><progress max="100" value="0" aria-label="Ковёр"></progress><output>0%</output></div>
       <div class="progress-row" data-progress="cabinet" hidden><span>Тумба</span><progress max="100" value="0" aria-label="Тумба"></progress><output>0%</output></div>
-      <div class="progress-row" data-progress="bed" hidden><span>Кровать</span><progress max="100" value="0" aria-label="Кровать"></progress><output>0%</output></div>
+      <div class="progress-row" data-progress="bed" hidden><span>Диван</span><progress max="100" value="0" aria-label="Диван"></progress><output>0%</output></div>
       <div class="progress-row" data-progress="windowSill" hidden><span>Подоконник</span><progress max="100" value="0" aria-label="Подоконник"></progress><output>0%</output></div>
       <div class="progress-row" data-progress="desk" hidden><span>Стол</span><progress max="100" value="0" aria-label="Стол"></progress><output>0%</output></div>
+      <div class="progress-row" data-progress="armchair" hidden><span>Кресло</span><progress max="100" value="0" aria-label="Кресло"></progress><output>0%</output></div>
+      <div class="progress-row" data-progress="chair" hidden><span>Стул</span><progress max="100" value="0" aria-label="Стул"></progress><output>0%</output></div>
+      <div class="progress-row" data-progress="shelves" hidden><span>Стенка</span><progress max="100" value="0" aria-label="Стенка"></progress><output>0%</output></div>
+      <div class="progress-row" data-progress="china" hidden><span>Сервант</span><progress max="100" value="0" aria-label="Сервант"></progress><output>0%</output></div>
     </section>
 
     <div id="reticle" aria-hidden="true"></div>
@@ -46,6 +52,30 @@
   </div>
 
   <div id="overlay">
+    <div class="celebration" aria-hidden="true">
+      <svg class="victory" viewBox="0 106 860 316" fill="#fff9de" stroke="#382438" stroke-linejoin="round" stroke-linecap="round">
+        <defs>
+          <path id="spark" d="M0 -34 Q4 -3 25 0 Q4 3 0 34 Q-4 3 -25 0 Q-4 -3 0 -34Z"/>
+        </defs>
+        <g class="word" stroke-width="17" paint-order="stroke fill">
+          <path d="M82 170 L126 167 L123 227 Q122 251 167 237 L172 164 L216 162 L206 331 L160 331 L164 276 Q76 296 79 233Z"/>
+          <path d="M238 210 L274 209 L269 270 L312 207 L345 206 L337 331 L299 331 L303 270 L260 331 L229 331Z"/>
+          <path d="M451 220 L430 248 C390 216 374 308 424 291 L437 284 L452 315 C405 355 338 329 356 257 C367 207 419 186 451 220Z"/>
+          <path d="M469 207 L572 208 L568 243 L536 242 L530 331 L489 331 L495 242 L463 242Z"/>
+          <path fill-rule="evenodd" d="M633 202 C714 202 697 335 620 335 C542 335 558 202 633 202Z M631 239 C602 238 597 298 624 298 C648 298 656 239 631 239Z"/>
+          <path fill="#ffce4d" d="M728 170 L782 163 L749 277 L716 278Z M730 290 C764 290 754 338 724 338 C691 338 696 290 730 290Z"/>
+        </g>
+        <path class="swoop" pathLength="1" d="M158 377 Q395 335 710 373" stroke="#ffd456" stroke-width="13" fill="none"/>
+        <g class="sparks" fill="#ffdb6b" stroke-width="4">
+          <g transform="translate(52 151)"><use href="#spark"/></g>
+          <g transform="translate(263 142)"><use href="#spark"/></g>
+          <g transform="translate(636 133)"><use href="#spark" fill="white"/></g>
+          <g transform="translate(792 348)"><use href="#spark"/></g>
+          <g transform="translate(62 352)"><use href="#spark" fill="white"/></g>
+          <g transform="translate(826 219)"><use href="#spark" fill="white"/></g>
+        </g>
+      </svg>
+    </div>
     <section class="panel" aria-labelledby="overlay-title">
       <h1 id="overlay-title">Уборка пыли</h1>
       <p id="overlay-summary">Убери пыль с пола, ковра и мебели.</p>

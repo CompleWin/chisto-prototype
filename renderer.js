@@ -345,12 +345,25 @@ class RoomRenderer {
     return buffer;
   }
 
-  upload(canvas) {
+  async loadPhotos() {
+    await Promise.all(Object.entries(PHOTO_SOURCES).map(async ([name, src]) => {
+      const photo = new Image();
+      photo.src = src;
+      try {
+        await photo.decode();
+        this.paint[name] = this.upload(photo);
+      } catch (error) {
+        console.warn('Не удалось загрузить фотографию', name, error);
+      }
+    }));
+  }
+
+  upload(source) {
     const gl = this.gl;
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);

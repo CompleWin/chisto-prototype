@@ -1,5 +1,30 @@
 'use strict';
 
+// Centre of the intake, in the same camera space as the first-person model.
+const VACUUM_LIP = [0, -0.003, -1.32];
+const vacuumStem = t => [0.129 * t, -0.047 - 0.18 * t, -1.191 + 0.598 * t];
+
+// Leave the near half open except for two narrow reflections. The collars
+// and the far half of the pipe hide pieces entering and leaving the window.
+function sightGlass(mesh) {
+  const axis = unit(delta(vacuumStem(1), vacuumStem(0)));
+  const side = unit(cross(axis, vacuumStem(0)));
+  const front = cross(axis, side);
+  const point = (t, angle) => vacuumStem(t).map((v, i) =>
+    v + 0.034 * (side[i] * Math.cos(angle) + front[i] * Math.sin(angle)));
+  function strip(a, b, color) {
+    const p = point(0.31, a);
+    mesh.faces.push(facet(p, delta(point(0.31, b), p), delta(point(0.79, a), p), color));
+  }
+  for (let i = 0; i < 10; i++) {
+    strip(-i * Math.PI / 10, -(i + 1) * Math.PI / 10, i < 3 ? 0x3c656a : 0x243b45);
+  }
+  strip(0, 0.45, 0x78a9ad);
+  strip(0.45, 0.56, 0xd8fff8);
+  strip(2.42, 2.56, 0xb5e7db);
+  strip(2.84, Math.PI, 0x5c878d);
+}
+
 // First-person models are in camera space. The cuff and fingers overlap
 // the tool, so the same grip follows it throughout a cleaning stroke.
 function buildEquipment() {
@@ -38,12 +63,38 @@ function buildEquipment() {
   }
 
   const vacuum = new Mesh();
-  vacuum.cushion(-0.337, -0.36, -1.289, 0.44, 0.046, 0.161, 0.02, rubber, 'plain', true);
-  vacuum.cushion(-0.33, -0.322, -1.283, 0.426, 0.053, 0.148, 0.024, 0x5b4b4c, 'plain', true);
-  vacuum.block(-0.279, -0.27, -1.227, 0.098, 0.013, 0.067, 0x973b34);
-  vacuum.tube([-0.119, -0.29, -1.196], [-0.08, -0.287, -1.072], 0.066, rubber, 0.05);
-  vacuum.tube([-0.084, -0.287, -1.09], [0.131, -0.229, -0.59], 0.028, 0xc3ac98, 0.028, 18);
-  vacuum.tube([0.11, -0.235, -0.641], [0.135, -0.222, -0.577], 0.039, rubber);
+  const enamel = 0xc34032;
+  const shell = new Mesh();
+  const head = (w, y, z, h, d, r, color) =>
+    shell.cushion(-w / 2, y, z, w, h, d, r, color, 'plain', true);
+  head(0.61, -0.075, -1.33, 0.053, 0.205, 0.024, rubber);
+  head(0.59, -0.033, -1.32, 0.072, 0.18, 0.034, enamel);
+  head(0.57, 0.026, -1.335, 0.029, 0.061, 0.012, 0x211e28);
+  head(0.51, 0.045, -1.301, 0.013, 0.029, 0.006, 0xffda95);
+  for (const side of [-1, 1]) {
+    const x = side * 0.25;
+    shell.cushion(x - 0.024, -0.066, -1.19, 0.054, 0.117, 0.09, 0.026, rubber, 'plain', true);
+    for (let i = 0; i < 4; i++) {
+      shell.block(side * (0.117 + i * 0.025) - 0.005, 0.036, -1.235, 0.01, 0.006, 0.057, 0x61242a);
+    }
+  }
+  // Slope the deck toward the handle so the intake and vents remain visible.
+  const slope = ([x, y, z], origin = 0) => [x, y - 0.42 * (z + origin), z];
+  for (const face of shell.faces) {
+    vacuum.faces.push({ ...face, origin: slope(face.origin, 1.33),
+      across: slope(face.across), along: slope(face.along) });
+  }
+  vacuum.tube([-0.089, -0.047, -1.191], [0.089, -0.047, -1.191], 0.067, rubber, 0.067, 16);
+  const stem = vacuumStem;
+  vacuum.tube(stem(0), stem(0.165), 0.069, rubber, 0.046, 16);
+  vacuum.tube(stem(0.16), stem(0.3), 0.032, 0xc4b9ad, 0.032, 18);
+  vacuum.tube(stem(0.16), stem(0.195), 0.043, enamel);
+  vacuum.tube(stem(0.28), stem(0.32), 0.039, rubber);
+  sightGlass(vacuum);
+  vacuum.tube(stem(0.78), stem(0.82), 0.039, rubber);
+  vacuum.tube(stem(0.82), stem(0.9), 0.032, 0xc4b9ad, 0.032, 18);
+  vacuum.tube(stem(0.87), stem(0.90), 0.037, enamel);
+  vacuum.tube(stem(0.90), stem(1.02), 0.041, rubber);
   vacuum.tube([0.124, -0.226, -0.604], [0.29, -0.216, -0.495], 0.042, rubber);
   vacuum.tube([0.126, -0.229, -0.602], [0.124, -0.321, -0.547], 0.029, rubber);
   vacuum.tube([0.124, -0.321, -0.547], [0.263, -0.316, -0.443], 0.03, rubber);

@@ -7,9 +7,9 @@
     weak: { radius: 0.10, rate: 0.5 },
   };
   const TOOLS = [
-    { floor: 'strong', carpet: 'mid', surface: 'weak' },
-    { floor: 'mid', carpet: 'weak', surface: 'strong' },
-    { floor: 'mid', carpet: 'strong', surface: 'weak' },
+    { floor: { radius: 0.38, rate: 6.5 }, carpet: { radius: 0.27, rate: 3.8 }, surface: LEVELS.weak },
+    { floor: LEVELS.mid, carpet: LEVELS.weak, surface: LEVELS.strong },
+    { floor: LEVELS.mid, carpet: LEVELS.strong, surface: LEVELS.weak },
   ];
   const CELL_SIZE = 0.05;
   const ZONE_DONE_AT = 0.97;
@@ -86,6 +86,7 @@
   const dustMaps = roomFaces.map(surface => surface.dust).filter(Boolean);
 
   const equipment = buildEquipment().map(mesh => renderer.prepare(mesh.faces));
+  const vacuum = new Vacuum(renderer, audio);
   const props = new Props(renderer, audio, aim);
 
   function hash(x, y, seed) {
@@ -113,6 +114,7 @@
 
   function resetDust() {
     const seed = Math.floor(Math.random() * 100000);
+    vacuum.reset();
     for (const zone of Object.values(zones)) {
       zone.initial = 0;
       zone.remaining = 0;
@@ -136,6 +138,9 @@
       }
       renderer.updateDustTexture(dust);
     });
+    for (const surface of roomFaces) {
+      if (surface.dust) zones[surface.dust.zone].initial += vacuum.scatter(surface);
+    }
     for (const zone of Object.values(zones)) zone.remaining = zone.initial;
     needsProgress = true;
   }
@@ -246,7 +251,8 @@
     return hit;
   }
 
-  function scrub(dust, u, v, level, dt) {
+  function scrub(surface, u, v, level, dt) {
+    const { dust } = surface;
     const { columns, rows, cellWidth, cellHeight } = dust;
     const { radius, rate } = level;
     const left = Math.max(0, Math.floor((u - radius) / cellWidth));
@@ -264,9 +270,12 @@
         const dx = (column + 0.5) * cellWidth - u;
         const falloff = 1 - (dx * dx + dy * dy) / radiusSquared;
         if (falloff <= 0) continue;
-        const after = before - rate * dt * (0.3 + 0.7 * falloff);
+        const strength = tool === 0 ? Math.min(1, 0.3 + 1.6 * falloff) : 0.3 + 0.7 * falloff;
+        const after = before - rate * dt * strength;
         setDust(dust, index, after < 0.03 ? 0 : after);
-        removed += before - dust.amount[index];
+        const amount = before - dust.amount[index];
+        removed += amount;
+        if (tool === 0) vacuum.grain(surface, u + dx, v + dy, amount * dust.weight);
       }
     }
     return removed * dust.weight;
@@ -279,10 +288,10 @@
     const from = previousHit?.surface.dust === dust && Math.hypot(u - previousHit.u, v - previousHit.v) < 0.85
       ? previousHit : hit;
     const steps = Math.max(1, Math.ceil(Math.hypot(u - from.u, v - from.v) / CELL_SIZE));
-    let removed = 0;
+    let removed = vacuum.sweep(surface, from, hit, level.radius, dt, tool === 0);
     for (let step = 1; step <= steps; step++) {
       const t = step / steps;
-      removed += scrub(dust, from.u + (u - from.u) * t, from.v + (v - from.v) * t, level, dt / steps);
+      removed += scrub(surface, from.u + (u - from.u) * t, from.v + (v - from.v) * t, level, dt / steps);
     }
     if (!removed) return 0;
     zone.remaining -= removed;
@@ -290,6 +299,7 @@
     if (zone.remaining <= zone.initial * (1 - ZONE_DONE_AT)) {
       zone.remaining = 0;
       zone.done = true;
+      vacuum.clearZone(dust.zone);
       for (const other of dustMaps) {
         if (other.zone !== dust.zone) continue;
         for (let index = 0; index < other.amount.length; index++) setDust(other, index, 0);
@@ -305,6 +315,7 @@
   }
 
   function selectTool(index) {
+    if (tool === 0 && index !== tool) vacuum.putAway();
     tools[tool].removeAttribute('aria-current');
     tool = index;
     tools[tool].setAttribute('aria-current', 'true');
@@ -416,6 +427,7 @@
     cleaning = false;
     previousHit = null;
     props.interact(camera(), REACH, toss);
+    if (props.held) vacuum.putAway();
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('mouseleave', () => { edgeTurn = edgeTilt = 0; });
@@ -469,7 +481,8 @@
       move(dt);
     }
     if (active || settling) props.update(dt);
-    const { eye, right, up, forward } = camera();
+    const view = camera();
+    const { eye, forward } = view;
     const hit = active ? aim(eye, forward) : null;
     const zone = hit?.surface.dust?.zone;
     const contact = zone && hit.distance <= REACH;
@@ -478,8 +491,7 @@
     const speed = contact && previousHit?.surface === hit.surface && dt > 0
       ? Math.min(1, Math.hypot(hit.u - previousHit.u, hit.v - previousHit.v) / (dt * 3))
       : 0;
-    const removed = working ? clean(hit, LEVELS[TOOLS[tool][zones[zone].material]], dt) : 0;
-    audio.update(tool, active && cleaning && (tool === 0 || !!contact), removed, speed);
+    const removed = working ? clean(hit, TOOLS[tool][zones[zone].material], dt) : 0;
     previousHit = working && active ? hit : null;
     if (needsProgress) updateProgress();
     reticle.hidden = !active;
@@ -487,18 +499,30 @@
     const hintLeft = active ? (highlightUntil - now) / 1000 : 0;
     hint.classList.toggle('active', hintLeft > 0);
     const highlight = hintLeft > 0 ? 0.68 * Math.min(1, hintLeft * 4) : 0;
-    renderer.beginFrame({ eye, right, up, forward }, chair, highlight);
+    renderer.beginFrame(view, chair, highlight);
+    const vacuumHeld = tool === 0 && !props.held;
+    if (active && vacuumHeld) {
+      vacuum.update(dt, view, contact ? hit : null, cleaning, removed, cleaning ? 0 : props.toolDrop);
+    } else {
+      if (active) vacuum.roll(dt);
+      renderer.nozzle(0, 0, 0, 0);
+    }
+    audio.update(tool, active && cleaning && (tool === 0 || !!contact), vacuum.load, speed);
     props.shadows();
     renderer.draw(roomMesh);
     renderer.draw(chairMesh, [chair.x - chairHome.x, 0, chair.z - chairHome.z]);
     props.draw();
-    if (!won) renderer.drawMotes(now);
+    if (!won) {
+      vacuum.draw(view);
+      renderer.drawMotes(now);
+    }
     if (active) {
       renderer.beginEquipment();
       const motion = working ? Math.sin(now * 0.014) : 0;
       if (props.held) props.drawHeld();
       else if (cleaning || props.toolDrop < 1) {
-        renderer.draw(equipment[tool], [motion * 0.018, cleaning ? 0 : -props.toolDrop * 0.55, motion * 0.022]);
+        if (tool === 0) vacuum.drawTool(equipment[tool]);
+        else renderer.draw(equipment[tool], [motion * 0.018, cleaning ? 0 : -props.toolDrop * 0.55, motion * 0.022]);
       }
     }
     renderer.finishFrame();
